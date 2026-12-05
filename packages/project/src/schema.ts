@@ -56,7 +56,25 @@ export const projectSchema = z.object({
     thickness: z.number().positive().optional(),
     ratios: dims,
     locked: dims.partial(),
+    joinery: z.enum(['butt', 'mitre']).optional(),
+    edgeRadius: z.number().min(0).optional(),
+    driverOffset: z.object({ x: z.number(), y: z.number() }).optional(),
   }),
+  build: z
+    .object({
+      method: z.enum(['saw', 'table', 'store']),
+      speakers: z.number().int().min(1).max(64),
+      sheets: z.array(
+        z.object({
+          length: z.number().positive(),
+          width: z.number().positive(),
+          quantity: z.number().int().min(1),
+        }),
+      ),
+      kerf: z.number().min(0).optional(),
+      trim: z.number().min(0).optional(),
+    })
+    .optional(),
 });
 
 export type ProjectParseResult = { ok: true; project: Project } | { ok: false; errors: string[] };

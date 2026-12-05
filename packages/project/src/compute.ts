@@ -7,6 +7,7 @@ import {
   type DriverIssue,
 } from '@boxwright/drivers';
 import {
+  baffleCorrection,
   designPassiveRadiator,
   designVented,
   evaluate,
@@ -24,7 +25,11 @@ import {
   type Targets,
 } from '@boxwright/engine';
 import {
+  baffleLayout,
+  boxPanels,
   sizeRectangularBox,
+  type BaffleLayout,
+  type Panel,
   type BoxResult,
   type Dimensions,
   type RadiatorFace,
@@ -128,6 +133,11 @@ export interface ProjectResult {
   /** The design for the chosen loading (or the recommended one while none is chosen). */
   selected?: Candidate;
   box?: BoxResult;
+  /** Panels with their holes, for the 3D view and the cutting plan. */
+  panels?: Panel[];
+  layout?: BaffleLayout;
+  /** Baffle step and edge diffraction, dB, on the frequencies of the response. */
+  baffle?: number[];
 }
 
 export function computeProject(
@@ -158,6 +168,42 @@ export function computeProject(
     locked: project.enclosure.locked,
     face: project.load.radiatorFace,
     ...(density ? { density } : {}),
+  });
+
+  const box = result.box;
+  const thickness = project.enclosure.thickness ?? 0.018;
+  const mech = estimateMechanical(driver.driver).mechanical;
+  const load = selected.load;
+  const layoutInput = {
+    box,
+    thickness,
+    driverOuter: mech.outerDiameter?.value ?? 0.1,
+    ...(project.enclosure.driverOffset ? { driverOffset: project.enclosure.driverOffset } : {}),
+    ...(load.kind === 'vented'
+      ? { port: { diameter: load.port.diameter, count: load.port.count } }
+      : {}),
+    ...(load.kind === 'passive-radiator' && box.radiatorOuterDiameter
+      ? {
+          radiator: {
+            outerDiameter: box.radiatorOuterDiameter,
+            count: load.radiator.count,
+            face: project.load.radiatorFace,
+          },
+        }
+      : {}),
+  };
+  result.layout = baffleLayout(layoutInput);
+  result.panels = boxPanels({
+    ...layoutInput,
+    joinery: project.enclosure.joinery ?? 'butt',
+    driverCutout: mech.cutoutDiameter?.value ?? 0.09,
+  });
+  result.baffle = baffleCorrection(selected.response.freq, {
+    width: box.external.width,
+    height: box.external.height,
+    x: result.layout.driver.x,
+    y: result.layout.driver.y,
+    edgeRadius: project.enclosure.edgeRadius ?? 0,
   });
   return result;
 }

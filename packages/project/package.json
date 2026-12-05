@@ -10,6 +10,7 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@boxwright/cutting": "*",
     "@boxwright/drivers": "*",
     "@boxwright/engine": "*",
     "@boxwright/geometry": "*",

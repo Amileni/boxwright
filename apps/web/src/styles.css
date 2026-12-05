@@ -1078,3 +1078,82 @@ details > summary {
   stroke: var(--accent);
   stroke-width: 1.5;
 }
+
+/* ---------- Lot 2: 3D view, cutting, exports ---------- */
+.viewer-frame {
+  margin-bottom: 12px;
+}
+
+.viewer {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.viewer-loading {
+  height: 320px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.viewer-canvas {
+  height: 320px !important;
+  touch-action: none;
+}
+
+.viewer-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.viewer-tools .muted {
+  margin-left: auto;
+}
+
+.viewer-menu {
+  position: absolute;
+  min-width: 180px;
+  z-index: 3;
+}
+
+.sheet {
+  margin: 12px 0;
+}
+
+.sheet-svg svg {
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: 4px;
+}
+
+.export-grid {
+  display: grid;
+  gap: 10px;
+  max-width: 460px;
+}
+
+.export-grid .button {
+  justify-content: flex-start;
+}
+
+.viewer-dims {
+  position: absolute;
+  left: 10px;
+  bottom: 6px;
+  margin: 0;
+  font-size: 0.8rem;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  z-index: 2;
+}

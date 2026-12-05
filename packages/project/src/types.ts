@@ -1,6 +1,6 @@
 import type { Driver } from '@boxwright/drivers';
 import type { LoadKind, Priority } from '@boxwright/engine';
-import type { Dimensions, RadiatorFace } from '@boxwright/geometry';
+import type { Dimensions, Joinery, RadiatorFace } from '@boxwright/geometry';
 
 export type Environment = 'indoor' | 'outdoor';
 export type RoomSize = 'small' | 'large' | 'custom';
@@ -60,6 +60,26 @@ export interface EnclosureChoice {
   thickness?: number;
   ratios: Dimensions;
   locked: Partial<Dimensions>;
+  /** Panel joints. Default butt. */
+  joinery?: Joinery;
+  /** Round-over or chamfer radius of the front edges, m. Default 0 (sharp). */
+  edgeRadius?: number;
+  /** Driver offset from its automatic position: x to the right, y downwards, m. */
+  driverOffset?: { x: number; y: number };
+}
+
+export type CutMethod = 'saw' | 'table' | 'store';
+
+/** Cutting settings (DESIGN.md, section 9). */
+export interface BuildChoice {
+  method: CutMethod;
+  /** Number of identical speakers to build. */
+  speakers: number;
+  /** Sheets available, m. Empty = the first retail format of the material. */
+  sheets: { length: number; width: number; quantity: number }[];
+  /** Overrides the default kerf and trim of the method, m. */
+  kerf?: number;
+  trim?: number;
 }
 
 export interface Project {
@@ -74,4 +94,5 @@ export interface Project {
   driver?: Driver;
   load: LoadChoice;
   enclosure: EnclosureChoice;
+  build?: BuildChoice;
 }

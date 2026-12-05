@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { STEPS, computeProject, type StepId } from '@boxwright/project';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { InfluenceHint } from './components/influence.tsx';
@@ -12,6 +12,12 @@ import { ContextStep } from './steps/ContextStep.tsx';
 import { DriversStep } from './steps/DriversStep.tsx';
 import { EnclosureStep } from './steps/EnclosureStep.tsx';
 import { LoadingStep } from './steps/LoadingStep.tsx';
+import { CuttingStep } from './steps/CuttingStep.tsx';
+import { ExportStep } from './steps/ExportStep.tsx';
+import { Output } from './components/influence.tsx';
+
+// three.js is loaded only when the 3D view is shown.
+const Viewer3D = lazy(() => import('./components/Viewer3D.tsx'));
 
 // Set by the deploy workflow from the GitHub repository.
 const REPO_URL: string = import.meta.env.VITE_REPO_URL ?? 'https://github.com/Amileni/boxwright';
@@ -20,7 +26,11 @@ const NEXT: Partial<Record<StepId, StepId>> = {
   context: 'drivers',
   drivers: 'loading',
   loading: 'enclosure',
+  enclosure: 'cutting',
+  cutting: 'export',
 };
+
+const WITH_3D: StepId[] = ['enclosure', 'cutting', 'export'];
 
 export function App() {
   const project = useApp((s) => s.project);
@@ -43,6 +53,12 @@ export function App() {
       break;
     case 'enclosure':
       body = <EnclosureStep result={result} />;
+      break;
+    case 'cutting':
+      body = <CuttingStep result={result} />;
+      break;
+    case 'export':
+      body = <ExportStep result={result} />;
       break;
     default:
       body = (
@@ -76,6 +92,15 @@ export function App() {
         </section>
         <aside className="results-panel" aria-label="Results">
           <InfluenceHint />
+          {WITH_3D.includes(active.id) && result.box && (
+            <Output id="view-3d" className="viewer-frame">
+              <Suspense
+                fallback={<div className="viewer viewer-loading">Loading the 3D view…</div>}
+              >
+                <Viewer3D result={result} />
+              </Suspense>
+            </Output>
+          )}
           <ChartsPanel
             result={result}
             theme={theme.resolved}

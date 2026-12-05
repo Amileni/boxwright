@@ -6,7 +6,7 @@ import {
   type StepId,
 } from '@boxwright/project';
 
-const CURRENT_LOT = 1;
+const CURRENT_LOT = 2;
 
 interface Props {
   active: StepId;

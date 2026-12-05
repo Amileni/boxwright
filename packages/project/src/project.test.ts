@@ -49,8 +49,10 @@ describe('dependency graph', () => {
     ]);
   });
 
-  it('the material only changes the geometry', () => {
-    expect(affectedOutputs('enclosure')).toEqual(['dimensions']);
+  it('the material changes the geometry, the baffle response and the cut plan', () => {
+    expect(affectedOutputs('enclosure').sort()).toEqual(
+      ['chart-response', 'cut-plan', 'dimensions', 'view-3d'].sort(),
+    );
   });
 });
 

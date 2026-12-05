@@ -1,11 +1,26 @@
 {
   "files": [],
   "references": [
-    { "path": "packages/units" },
-    { "path": "packages/drivers" },
-    { "path": "packages/engine" },
-    { "path": "packages/geometry" },
-    { "path": "packages/project" },
-    { "path": "apps/web" }
+    {
+      "path": "packages/units"
+    },
+    {
+      "path": "packages/drivers"
+    },
+    {
+      "path": "packages/engine"
+    },
+    {
+      "path": "packages/geometry"
+    },
+    {
+      "path": "packages/cutting"
+    },
+    {
+      "path": "packages/project"
+    },
+    {
+      "path": "apps/web"
+    }
   ]
 }

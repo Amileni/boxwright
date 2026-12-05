@@ -39,8 +39,8 @@ describe('App', () => {
 
   it('shows planned steps with their lot', () => {
     render(<App />);
-    fireEvent.click(stepButton('Cutting'));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Cutting');
-    expect(screen.getByText(/planned for lot 2/)).toBeTruthy();
+    fireEvent.click(stepButton('Room'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Room');
+    expect(screen.getByText(/planned for lot 4/)).toBeTruthy();
   });
 });

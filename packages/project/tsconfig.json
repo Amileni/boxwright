@@ -7,9 +7,20 @@
   },
   "include": ["src"],
   "references": [
-    { "path": "../units" },
-    { "path": "../drivers" },
-    { "path": "../engine" },
-    { "path": "../geometry" }
+    {
+      "path": "../units"
+    },
+    {
+      "path": "../drivers"
+    },
+    {
+      "path": "../engine"
+    },
+    {
+      "path": "../geometry"
+    },
+    {
+      "path": "../cutting"
+    }
   ]
 }

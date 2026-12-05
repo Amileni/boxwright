@@ -85,6 +85,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
   const power = sim.powerRms ? Math.min(result.targets.power, sim.powerRms) : result.targets.power;
   const scale = (r: Response) => voltageForPower(sim, power) / r.voltage;
   const freq = selected.response.freq;
+  const baffle = result.baffle;
 
   const series = (pick: (c: Candidate) => number[] | undefined): ChartSeries[] => {
     const out: ChartSeries[] = [];
@@ -126,9 +127,15 @@ export function ChartsPanel({ result, theme, compare }: Props) {
   };
   switch (tab) {
     case 'response': {
-      const s = series((c) => c.response.spl);
+      // With a box, add the baffle step and edge diffraction (same baffle for all).
+      const b = baffle && baffle.length === freq.length ? baffle : undefined;
+      const s = series((c) => (b ? c.response.spl.map((v, i) => v + b[i]!) : c.response.spl));
       const top = Math.max(...s.flatMap((x) => x.values)) + 3;
-      chart = { series: s, yLabel: 'dB SPL (2.83 V, 1 m)', yRange: [top - 45, top] };
+      chart = {
+        series: s,
+        yLabel: 'dB SPL (2.83 V, 1 m)',
+        yRange: [top - 45, top],
+      };
       break;
     }
     case 'impedance':
@@ -227,9 +234,12 @@ export function ChartsPanel({ result, theme, compare }: Props) {
         )}
       </Output>
       <p className="reliability">
-        <span className="badge badge-model">T/S model</span> Half-space (2π), no baffle step or
-        room. Reliable in the bass; indicative above {hz(result.driver?.pistonLimit)} (shaded),
-        where real measurements (FRD) are needed.
+        <span className="badge badge-model">T/S model</span>{' '}
+        {baffle
+          ? 'Free space with baffle step and edge diffraction (simplified model), no room.'
+          : 'Half-space (2π), no baffle step or room.'}{' '}
+        Reliable in the bass; indicative above {hz(result.driver?.pistonLimit)} (shaded), where real
+        measurements (FRD) are needed.
       </p>
     </div>
   );

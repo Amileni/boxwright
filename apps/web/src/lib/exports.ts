@@ -1,0 +1,218 @@
+import type { CuttingResult, Project, ProjectResult } from '@boxwright/project';
+import type { SheetLayout } from '@boxwright/cutting';
+import { LOAD_LABELS } from '@boxwright/engine';
+
+const mm = (m: number) => Math.round(m * 1000);
+const esc = (s: string) =>
+  s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** One sheet layout as an SVG document, 1 unit = 1 mm. */
+export function sheetSvg(layout: SheetLayout, title: string): string {
+  const L = mm(layout.sheet.length);
+  const W = mm(layout.sheet.width);
+  const pad = 20;
+  const font = Math.max(14, Math.min(L, W) / 30);
+  const parts = layout.placements
+    .map((p) => {
+      const x = mm(p.x) + pad;
+      const y = mm(p.y) + pad;
+      const l = mm(p.length);
+      const w = mm(p.width);
+      const fs = Math.min(font, w / 3, l / 8);
+      return `<g><rect x="${x}" y="${y}" width="${l}" height="${w}" fill="#e8d3ad" stroke="#5b4a2f" stroke-width="2"/>
+<text x="${x + l / 2}" y="${y + w / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" fill="#2b2216">${esc(p.label)}</text>
+<text x="${x + l / 2}" y="${y + w / 2 + fs * 1.2}" font-size="${fs * 0.85}" text-anchor="middle" dominant-baseline="middle" fill="#2b2216">${l} × ${w}</text></g>`;
+    })
+    .join('\n');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${L + 2 * pad} ${W + 2 * pad + font * 2}" font-family="system-ui, sans-serif">
+<rect x="${pad}" y="${pad}" width="${L}" height="${W}" fill="#ffffff" stroke="#333" stroke-width="3"/>
+${parts}
+<text x="${pad}" y="${W + pad + font * 1.5}" font-size="${font}" fill="#333">${esc(title)} · ${L} × ${W} mm</text>
+</svg>`;
+}
+
+export function download(name: string, content: BlobPart, type: string): void {
+  const blob = new Blob([content], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export const fileBase = (p: Project) => p.name.replace(/[^\w-]+/g, '_') || 'boxwright';
+
+/** Cut list as CSV (one line per part shape). */
+export function cutListCsv(cut: CuttingResult, thickness: number, material: string): string {
+  const rows = [['part', 'length_mm', 'width_mm', 'thickness_mm', 'quantity', 'material']];
+  for (const p of cut.parts) {
+    rows.push([
+      p.label,
+      String(mm(p.length)),
+      String(mm(p.width)),
+      String(mm(thickness)),
+      String(p.quantity),
+      material,
+    ]);
+  }
+  return (
+    rows
+      .map((r) => r.map((c) => (/[",;\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(','))
+      .join('\n') + '\n'
+  );
+}
+
+/** All sheet layouts stacked in one SVG. */
+export function layoutsSvg(cut: CuttingResult): string {
+  const docs = cut.plan.layouts.map((l, i) => sheetSvg(l, `Sheet ${i + 1}`));
+  let y = 0;
+  const inner = docs
+    .map((d) => {
+      const vb = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(d)!;
+      const g = `<svg y="${y}" width="${vb[1]}" height="${vb[2]}" ${d.slice(d.indexOf('viewBox'))}`;
+      y += Number(vb[2]) + 20;
+      return g;
+    })
+    .join('\n');
+  const width = Math.max(...docs.map((d) => Number(/viewBox="0 0 ([\d.]+)/.exec(d)![1])));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${y}">\n${inner}\n</svg>\n`;
+}
+
+/** PDF report: summary, cut list and one page per sheet (pdf-lib, loaded on demand). */
+export async function reportPdf(
+  project: Project,
+  result: ProjectResult,
+  cut: CuttingResult,
+  material: string,
+): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const A4: [number, number] = [595, 842];
+  // WinAnsi fonts: keep plain characters.
+  const clean = (s: string) =>
+    s
+      .replace(/×/g, 'x')
+      .replace(/Ω/g, 'ohm')
+      .replace(/[^\x20-\x7e°²³]/g, '');
+
+  let page = doc.addPage(A4);
+  let y = 790;
+  const line = (text: string, size = 11, f = font) => {
+    if (y < 60) {
+      page = doc.addPage(A4);
+      y = 790;
+    }
+    page.drawText(clean(text), { x: 50, y, size, font: f });
+    y -= size * 1.6;
+  };
+
+  line(`Boxwright - ${project.name}`, 18, bold);
+  line(new Date().toISOString().slice(0, 10), 9);
+  y -= 6;
+  const d = result.driver?.driver;
+  const sel = result.selected;
+  const box = result.box;
+  if (d) line(`Driver: ${d.brand} ${d.model}`, 12, bold);
+  if (sel) {
+    line(`Loading: ${LOAD_LABELS[sel.kind]}, net volume ${(sel.load.vb * 1000).toFixed(1)} L`);
+    if (sel.f3) line(`F3 ${sel.f3.toFixed(0)} Hz, F10 ${sel.f10?.toFixed(0) ?? '-'} Hz`);
+    if (sel.load.kind === 'vented') {
+      const p = sel.load.port;
+      line(`Port: ${p.count} x diameter ${mm(p.diameter)} mm, length ${mm(p.length)} mm`);
+    }
+    if (sel.load.kind === 'passive-radiator') {
+      const r = sel.load.radiator;
+      line(
+        `Passive radiator: ${r.count} x ${(r.sd * 1e4).toFixed(0)} cm2, moving mass ${(r.mms * 1000).toFixed(0)} g each`,
+      );
+      if (project.load.radiator?.label) line(`Radiator model: ${project.load.radiator.label}`);
+    }
+  }
+  if (box) {
+    const e = box.external;
+    line(`Outside: ${mm(e.width)} x ${mm(e.height)} x ${mm(e.depth)} mm (W x H x D)`);
+    line(
+      `Material: ${material}, ${mm(project.enclosure.thickness ?? 0.018)} mm, ${project.enclosure.joinery ?? 'butt'} joints`,
+    );
+    if (box.feetHeight) line(`Feet: at least ${mm(box.feetHeight)} mm high`);
+  }
+  if (result.layout && box) {
+    line(
+      `Driver centre: ${mm(result.layout.driver.x)} mm from the left, ${mm(result.layout.driver.y)} mm from the top`,
+    );
+  }
+  y -= 8;
+  line(
+    `Cut list (${project.build?.speakers ?? 2} speakers, kerf ${mm(cut.options.kerf)} mm)`,
+    13,
+    bold,
+  );
+  for (const p of cut.parts)
+    line(`${p.quantity} x ${p.label}: ${mm(p.length)} x ${mm(p.width)} mm`, 10);
+  line(`Sheets used: ${cut.plan.layouts.length}, waste ${(cut.plan.waste * 100).toFixed(0)} %`, 10);
+  for (const w of cut.warnings) line(`! ${w}`, 9);
+  if (result.panels) {
+    y -= 8;
+    line('Holes', 13, bold);
+    for (const p of result.panels) {
+      for (const h of p.holes) {
+        line(
+          `${p.name}: ${h.kind} cutout diameter ${mm(h.diameter)} mm, centre ${mm(h.u)} mm from the left, ${mm(h.v)} mm from the top`,
+          9,
+        );
+      }
+    }
+  }
+
+  // One page per sheet, landscape, to scale.
+  cut.plan.layouts.forEach((l, i) => {
+    const pg = doc.addPage([842, 595]);
+    pg.drawText(clean(`Sheet ${i + 1} - ${mm(l.sheet.length)} x ${mm(l.sheet.width)} mm`), {
+      x: 40,
+      y: 560,
+      size: 14,
+      font: bold,
+    });
+    const scale = Math.min(760 / l.sheet.length, 480 / l.sheet.width);
+    const ox = 40;
+    const oy = 530;
+    pg.drawRectangle({
+      x: ox,
+      y: oy - l.sheet.width * scale,
+      width: l.sheet.length * scale,
+      height: l.sheet.width * scale,
+      borderColor: rgb(0.2, 0.2, 0.2),
+      borderWidth: 1.5,
+    });
+    for (const p of l.placements) {
+      const x = ox + p.x * scale;
+      const yTop = oy - p.y * scale;
+      pg.drawRectangle({
+        x,
+        y: yTop - p.width * scale,
+        width: p.length * scale,
+        height: p.width * scale,
+        color: rgb(0.91, 0.83, 0.68),
+        borderColor: rgb(0.36, 0.29, 0.18),
+        borderWidth: 1,
+      });
+      const size = Math.max(6, Math.min(10, p.width * scale * 0.25));
+      pg.drawText(clean(p.label), { x: x + 4, y: yTop - size - 3, size, font });
+      pg.drawText(`${mm(p.length)} x ${mm(p.width)}`, {
+        x: x + 4,
+        y: yTop - 2 * size - 5,
+        size: size * 0.9,
+        font,
+      });
+    }
+    pg.drawText(
+      clean(
+        `Cut order: ${l.cuts.length} cuts, first the trims, then each strip. Kerf ${mm(cut.options.kerf)} mm.`,
+      ),
+      { x: 40, y: 30, size: 9, font },
+    );
+  });
+  return doc.save();
+}

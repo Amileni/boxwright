@@ -45,8 +45,8 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
     <div className="step-body">
       <FormatWarning result={result} />
       <p className="lead">
-        Rectangular box sized for {litres(load.vb)} net. The 3D view and cutting plan arrive in lot
-        2.
+        Rectangular box sized for {litres(load.vb)} net. Right click a panel in the 3D view to see
+        through it.
       </p>
 
       <div className="field-grid">
@@ -111,6 +111,58 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
           ))}
         </div>
       )}
+
+      <div className="field-grid">
+        <SelectField
+          label="Joints"
+          node="enclosure"
+          value={encl.joinery ?? 'butt'}
+          options={[
+            { value: 'butt', label: 'Butt joints (simple)' },
+            { value: 'mitre', label: 'Mitre joints (45°)' },
+          ]}
+          onChange={(v) => update((p) => void (p.enclosure.joinery = v))}
+        />
+        <SelectField
+          label="Front edges"
+          node="enclosure"
+          value={Math.round((encl.edgeRadius ?? 0) * 1000)}
+          options={[
+            { value: 0, label: 'Sharp' },
+            { value: 6, label: 'Rounded 6 mm' },
+            { value: 12, label: 'Rounded 12 mm' },
+            { value: 20, label: 'Rounded 20 mm' },
+          ]}
+          onChange={(v) => update((p) => void (p.enclosure.edgeRadius = v / 1000))}
+        />
+        <NumberField
+          label="Driver offset, right"
+          node="enclosure"
+          unit="mm"
+          min={-1000}
+          value={encl.driverOffset?.x}
+          auto={0}
+          onChange={(v) =>
+            update((p) => {
+              p.enclosure.driverOffset = { x: v ?? 0, y: p.enclosure.driverOffset?.y ?? 0 };
+            })
+          }
+          hint="Off-centre spreads the diffraction."
+        />
+        <NumberField
+          label="Driver offset, down"
+          node="enclosure"
+          unit="mm"
+          min={-1000}
+          value={encl.driverOffset?.y}
+          auto={0}
+          onChange={(v) =>
+            update((p) => {
+              p.enclosure.driverOffset = { x: p.enclosure.driverOffset?.x ?? 0, y: v ?? 0 };
+            })
+          }
+        />
+      </div>
 
       <details className="locks">
         <summary>Fix an outside dimension</summary>

@@ -1,0 +1,12 @@
+{
+  "name": "@boxwright/cutting",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Guillotine cutting optimisation: parts on sheets, cut order, waste, maximum number of speakers.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false
+}

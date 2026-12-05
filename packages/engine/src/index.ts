@@ -7,3 +7,4 @@ export * from './simulate.ts';
 export * from './metrics.ts';
 export * from './align.ts';
 export * from './recommend.ts';
+export * from './baffle.ts';

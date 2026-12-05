@@ -71,6 +71,12 @@ export function stepComplete(id: StepId, project: Project, result: ProjectResult
         !!result.box &&
         result.box.portFit !== 'too-long'
       );
+    case 'cutting':
+    case 'export':
+      // Settings confirmed (or edited) on a complete enclosure.
+      return (
+        project.build !== undefined && stepComplete('enclosure', project, result) && !!result.panels
+      );
     default:
       return false;
   }

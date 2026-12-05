@@ -7,3 +7,4 @@ export * from './steps.ts';
 export * from './formats.ts';
 export * from './estimate.ts';
 export * from './proposals.ts';
+export * from './build.ts';

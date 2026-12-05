@@ -13,6 +13,9 @@ export const GRAPH = {
   maxSpl: ['response', 'targets'],
   enclosure: [],
   geometry: ['boxVolume', 'driver', 'enclosure', 'load'],
+  baffle: ['geometry', 'response'],
+  build: [],
+  cutting: ['geometry', 'build'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type GraphNode = keyof typeof GRAPH;
@@ -35,7 +38,7 @@ export function downstream(node: GraphNode): Set<GraphNode> {
 
 /** Outputs shown to the user, and the node that produces each. */
 export const OUTPUTS = {
-  'chart-response': 'response',
+  'chart-response': 'baffle',
   'chart-impedance': 'response',
   'chart-excursion': 'response',
   'chart-vent': 'response',
@@ -44,6 +47,8 @@ export const OUTPUTS = {
   dimensions: 'geometry',
   volume: 'boxVolume',
   recommendation: 'recommendation',
+  'view-3d': 'geometry',
+  'cut-plan': 'cutting',
 } as const satisfies Record<string, GraphNode>;
 
 export type OutputId = keyof typeof OUTPUTS;

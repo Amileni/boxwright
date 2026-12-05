@@ -13,6 +13,9 @@ const NODE_LABELS: Record<GraphNode, string> = {
   maxSpl: 'maximum SPL',
   enclosure: 'enclosure',
   geometry: 'dimensions',
+  baffle: 'baffle response',
+  build: 'cutting settings',
+  cutting: 'cutting plan',
 };
 
 const OUTPUT_LABELS: Record<OutputId, string> = {
@@ -25,6 +28,8 @@ const OUTPUT_LABELS: Record<OutputId, string> = {
   dimensions: 'dimensions',
   volume: 'volume',
   recommendation: 'recommendation',
+  'view-3d': '3D view',
+  'cut-plan': 'cutting plan',
 };
 
 /** Pointer and focus handlers that tell the app which graph node a field feeds. */
