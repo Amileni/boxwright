@@ -1,0 +1,416 @@
+# Boxwright: technical design
+
+How the [specification](SPECIFICATION.md) is implemented: architecture, data model, algorithms and delivery plan. Items marked **Open** still need a decision.
+
+---
+
+## 1. Key design choices
+
+| # | Observation | Design consequence |
+|---|---|---|
+| 1 | The core promise is "I know my driver, I pick it in the bank". The bank must be large from day one, but republishing third-party data is legally uncertain. | The bank has three layers (section 11): a curated published set, a remote open-data source loaded by the browser, and the user's local imports. All three look identical in the driver picker. |
+| 2 | Sealed, vented and passive-radiator loading are described by separate formulas. | **One lumped-element solver** (electrical + mechanical + acoustic, complex-valued) covers all three. A passive radiator is a vent with mass, compliance and losses. Less code, consistent results, comparison on one graph comes free. |
+| 3 | "See what each parameter affects" is hard to build case by case. | Calculations form an explicit **dependency graph** of pure steps. A parameter's influence is read from the graph: highlight downstream nodes. |
+| 4 | The scope is very large. | Lot 0 publishes a skeleton fast; lot 1 stays thin. The engine is split into packages testable without the UI. |
+| 5 | Prices are volatile and not needed to pick a driver. | No prices in lot 1. Retailer links later; prices optional. |
+
+---
+
+## 2. Overview
+
+```
+┌───────────────────────── Browser (GitHub Pages, 100 % static) ──────────────────────────┐
+│                                                                                          │
+│  apps/web (React UI)                                                                     │
+│   ├─ Step flow          ──►  Project store (single state, JSON) ◄── IndexedDB            │
+│   ├─ 3D view (three.js)            │                                                     │
+│   ├─ Charts (uPlot)                ▼                                                     │
+│   └─ Exports                 Calculation pipeline (graph of pure, memoised steps)        │
+│                                    │             │                │                      │
+│                                    ▼             ▼                ▼                      │
+│                             packages/engine  packages/geometry  packages/cutting (Worker)│
+│                                                                                          │
+│  Driver bank: data/drivers/*.json (published) + remote open data + local imports         │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+          ▲
+          │ pull requests (reviewed)
+┌─────────┴────────── GitHub Actions ─────────────┐
+│  CI: lint, tests, build, deploy to Pages        │
+│  Connectors (Node, rate-limited, manual/sched.) │
+│   → open a PR, never commit directly            │
+└─────────────────────────────────────────────────┘
+```
+
+Principles:
+
+- **DOM-free engine**: `engine`, `geometry`, `cutting`, `drivers` are pure TypeScript, testable in Node, reusable (CLI, Docker, other UI).
+- **SI units everywhere internally**; conversion only at display and import.
+- **One data model** shared by 3D, calculations and cutting.
+- **Display settings kept apart** from the computed project (transparency, camera, hidden panels): they never trigger a recomputation.
+
+---
+
+## 3. Tech stack
+
+| Need | Choice | Why |
+|---|---|---|
+| Language | TypeScript, strict | Shared types between engine and UI |
+| Monorepo | npm workspaces | Engine packages separate from the UI; nothing to install beyond Node |
+| Build | Vite | Static output, native Web Workers, Pages base path |
+| UI | React + Zustand | Decided; most mature 3D ecosystem (react-three-fiber) |
+| 3D | three.js via @react-three/fiber + drei | Parametric geometry, raycasting for the context menu |
+| Charts | uPlot | Small, fast, log axes, easy faded overlay |
+| Schemas | Zod | One schema for projects, drivers, imports; usable error messages |
+| Local storage | IndexedDB via `idb` | Projects, imported drivers, cached remote data |
+| Tests | Vitest (+ Playwright for a few flows) | Same tool for engine and UI |
+| Exports | pdf-lib, native SVG, small DXF R12 writer, CSV | No heavy dependency; DXF R12 is read by every CNC tool |
+| i18n | English first, keys ready for other languages | French translation can be contributed later |
+
+All listed dependencies are MIT, BSD or Apache-2.0: compatible with MIT.
+
+---
+
+## 4. Repository layout
+
+```
+boxwright/
+├─ LICENSE                      # MIT (code)
+├─ DATA_LICENSE.md              # CC-BY-4.0 (published driver data) + third-party data notes
+├─ README.md / CONTRIBUTING.md
+├─ apps/
+│  └─ web/                      # UI, 3D, charts, exports
+├─ packages/
+│  ├─ units/                    # quantities, conversion, formatting
+│  ├─ drivers/                  # driver schema, validators, importers, remote sources
+│  ├─ engine/                   # acoustics: loading, baffle, crossover, room
+│  ├─ geometry/                 # enclosure shapes, panels, placement, collisions
+│  ├─ cutting/                  # sheet optimisation, cut order
+│  └─ project/                  # project schema, migrations, calculation pipeline
+├─ data/
+│  ├─ drivers/<brand>/<model>.json
+│  ├─ drivers/<brand>/<model>.frd|.zma
+│  ├─ examples/                 # importer fixtures (see its README)
+│  ├─ materials.json            # sheet materials and formats
+│  └─ index.json                # generated at build time (fast search)
+├─ connectors/                  # Node scripts, one per source (later lots)
+├─ validation/                  # reference cases from WinISD / Hornresp / VituixCAD
+└─ .github/workflows/           # ci.yml, deploy.yml, connectors.yml
+```
+
+---
+
+## 5. Data model
+
+### 5.1 Sourced value
+
+Every driver value is traceable. Missing data is flagged, never invented.
+
+```ts
+type Sourced<T> = {
+  value: T;
+  unit: string;
+  source: SourceId;            // key into the driver's `sources` map
+  status: 'published' | 'derived' | 'estimated' | 'user' | 'conflict';
+  alternatives?: { value: T; source: SourceId }[];
+};
+```
+
+- `derived`: recomputed from other published values (Qts from Qes and Qms, Cms from Fs and Mms…). Exact, shown as derived.
+- `estimated`: placeholder used **only for geometry** when a mechanical dimension is missing (e.g. cutout diameter from nominal size). Always shown with a warning and a "check the datasheet" prompt; never used for acoustics.
+
+### 5.2 Driver
+
+See `data/examples/synthetic-w165.driver.json` for a full example.
+
+```ts
+type Driver = {
+  schemaVersion: 1;
+  id: string;                        // "scanspeak/18w-8531g00"
+  brand: string; model: string;
+  kind: 'woofer' | 'midrange' | 'tweeter' | 'fullrange' | 'passive-radiator';
+  license: string;                   // SPDX id, decides whether it may be published
+  sources: Record<SourceId, { type; label; url?; retrievedAt? }>;
+  ts: { fs, qts, qes, qms, vas, re, le, sd, xmax, bl, mms, cms: Sourced<number> };
+  electrical: { zNominal, powerRms, sensitivity: Sourced<number> };
+  mechanical: { outerDiameter, cutoutDiameter, depth, magnetDiameter, displacementVolume: Sourced<number> };
+  curves?: { frd?: CurveRef; zma?: CurveRef };   // loaded on demand
+  links?: { vendor: string; url: string; retrievedAt: string }[];   // lot 3, no prices required
+};
+```
+
+Import checks (`packages/drivers`): units, `1/Qts = 1/Qes + 1/Qms`, `Fs = 1/(2π√(Mms·Cms))`, `Vas = ρc²·Sd²·Cms`, `Qes = 2π·Fs·Mms·Re/Bl²`, plausible ranges by size, disagreement between sources above a threshold → `conflict`.
+
+### 5.3 Project
+
+```ts
+type Project = {
+  schemaVersion: number;              // explicit migrations
+  meta: { name, createdAt, updatedAt };
+  context: { environment, room?, listening };
+  targets: { splTarget, fLow, ampPower, maxVolume, priority };   // derived, editable
+  ways: Way[];                        // 1 to 3 ways, each → driverId + count
+  load: { kind: 'sealed' | 'vented' | 'passive-radiator'; params; placement };
+  enclosure: { shape: ShapeId; shapeParams; material; thickness; joinery; bracing; damping; feet? };
+  baffleLayout: { driverPositions; portPosition; edgeTreatment };
+  crossover?: { mode: 'active' | 'passive'; filters };
+  room?: { dims; t60 | absorption; speakers: Placement[]; listener };
+  options: { battery?: BatteryOpts; waterproof?: WaterOpts };
+  build: { stock: Sheet[]; method: CutMethod; kerf; margins; speakerCount };
+};
+
+type ViewState = { transparentPanels; hiddenPanels; isolated?; camera; exploded; section? };  // stored separately
+```
+
+---
+
+## 6. Calculation pipeline
+
+Each step is a pure function `(inputs) → outputs`, memoised on its inputs, declared as a graph:
+
+```
+context ─► targets ─┐
+drivers ────────────┼─► loadRecommendation ─► boxVolume ─► enclosureGeometry ─► panels ─► cutPlan
+                    │                             │               │                │
+                    │                             ▼               ▼                ▼
+                    │                       lowFreqResponse   baffleResponse    3D mesh
+                    │                             └──────┬────────┘
+crossover ──────────┴──────────────────────────────► systemResponse ─► roomResponse
+```
+
+What the graph gives:
+
+- **Minimal recomputation**: changing the kerf only reruns `cutPlan`.
+- **"What does this parameter affect?"**: hovering a field highlights downstream nodes, hence the curves and 3D elements involved. For Qts, the path visibly goes through `boxVolume`.
+- **Faded previous curve**: each node keeps its previous output.
+- **Reliability**: each curve carries a level (`ts-model`, `frd-measured`, `frd-plus-diffraction-model`, `statistical`), propagated through sums.
+- Heavy steps (cutting, room level map) run in a Web Worker, debounced; the 3D follows live.
+
+---
+
+## 7. Acoustic engine
+
+### 7.1 Low frequencies: one equivalent circuit
+
+Lumped-element model solved in complex form, frequency by frequency (~200 log points, 10 Hz–20 kHz):
+
+- Electrical: Re, Le (semi-inductance model later), cable / crossover resistance.
+- Mechanical: Mms, Cms, Rms, Bl.
+- Acoustic: box compliance (Vb), leakage (Ql) and absorption (Qa) losses, then depending on the loading:
+  - **sealed**: nothing more;
+  - **vented**: acoustic mass of the vent (length + end corrections) + losses;
+  - **passive radiator**: same branch with the radiator's Mms (+ added mass), Cms, Rms.
+
+Outputs: SPL (complex sum of cone + vent / radiator), impedance, excursion, vent air speed, radiator excursion, group delay, maximum SPL limited by Xmax, power and vent speed. The specification's closed-form formulas are used to **initialise** the alignment and to explain it; the solver draws the curves.
+
+The synthetic FRD/ZMA in `data/examples/` were generated from this model in free air / infinite baffle: the first engine test is to reproduce them.
+
+### 7.2 Loading recommendation
+
+1. Pre-sort by EBP (rule of thumb, shown as such).
+2. For each loading, automatic alignment (sealed: Qtc 0.707 by default; vented: QB3/SBB4 depending on Qts; passive radiator: tuning + added mass, radiator picked from the bank or specified), constrained by `maxVolume`.
+3. Score by the target priority (F3, max SPL at the target low frequency, volume) + penalties (vent does not fit, air speed > 17 m/s, radiator Xmax too small, radiator clearance too small).
+4. Show the three curves and an explanation generated from the deciding criteria.
+
+### 7.3 Passive radiator placement
+
+- Placement is free: rear, bottom, sides, front. Default proposal: **rear**, then **bottom** if the rear panel is too small or the user wants the radiator fully hidden.
+- Below the radiator's working range the wavelength is much larger than the box: position has almost no effect on the low-frequency response. It matters for clearance and installation.
+- **Bottom**: feet are added to the model. Minimum clearance h ≥ D/4 + Xmax (D = radiator diameter), so the annular gap area (π·D·h) is not smaller than the radiator area. Feet appear in the 3D view and in the parts list.
+- **Rear**: an installation note gives the same minimum distance to the wall.
+- Two radiators mounted on opposite faces (both sides, or top and bottom) cancel each other's mechanical vibration: suggested when the user picks two.
+
+### 7.4 Mid and high frequencies
+
+- With an FRD: use it (assumed measured on an infinite or test baffle, shown).
+- Without: rigid piston (directivity) + baffle model.
+- Baffle step and diffraction: edge-diffraction model with secondary sources along the baffle outline (simplified Vanderkooy-type), attenuated by chamfer or round-over. Checked against VituixCAD's diffraction tool.
+
+### 7.5 Multi-way and crossovers
+
+- **Active**: biquads (Butterworth, Linkwitz-Riley, Bessel; orders 1–4), gain, polarity, delay.
+- **Passive**: component network solved by complex nodal analysis on the **real ZMA** (or simulated impedance). Values snapped to E12/E24, shopping list.
+- Complex sum of ways including acoustic-centre offsets at the listening point.
+
+### 7.6 Room and outdoor
+
+- Below Schroeder: modal sum for a rectangular room (point source and listener, damping from T60).
+- Above: direct field + first-order image sources + statistical diffuse field.
+- Multiple speakers: complex sum (5.0 / 5.1, subwoofer), level map on a horizontal plane at ear height.
+- Outdoor: free field, distance decay, ground reflection.
+
+### 7.7 Validation
+
+`validation/`: 6–10 reference cases (sealed, vented, passive radiator, 2-way passive…) exported from WinISD / Hornresp / VituixCAD; tolerance tests (e.g. ±0.5 dB below 200 Hz, ±2 % on F3), run in CI.
+
+---
+
+## 8. Geometry and placement
+
+### 8.1 Shape interface
+
+```ts
+interface EnclosureShape {
+  id: ShapeId;
+  internalVolume(params, thickness): number;
+  solveForVolume(vNet, constraints): params;        // inverse: volume → dimensions
+  panels(params, thickness, joinery): Panel[];      // 2D outline, thickness, bevel angles
+  faces(params): Face[];                            // mountable faces (front, rear, bottom…)
+  edges(params): Edge[];                            // for diffraction
+  mesh(params): MeshDescription;                    // no three.js dependency
+}
+```
+
+Lot 1: rectangle (dimensions only, no 3D yet). Later: slanted faces, portable format. Each new shape is one file implementing the interface.
+
+### 8.2 Sizing
+
+Target net volume → gross volume (+ drivers, vent / radiator, bracing, compartments, battery) → dimensions, under constraints:
+
+- each face carrying a driver or radiator ≥ its cutout + 2 × margin;
+- depth ≥ driver depth + magnet clearance, and ≥ vent length (folded if needed);
+- ratios that limit standing waves (default 0.62 : 1 : 1.62, editable);
+- dimensions can be locked by the user (e.g. fixed height): the solver adjusts the others;
+- "fit the sheet" option: alternative proportions at constant volume.
+
+### 8.3 Driver placement
+
+Automatic initial layout: tweeter on top, minimum spacing, slight horizontal offset suggested, vent away from the woofer, radiator on the rear or bottom (section 7.3). Then free placement (fields or drag on the face). Simple 3D collision check (driver / magnet cylinders, vent, panels, bracing, feet).
+
+---
+
+## 9. Cutting
+
+- Inputs: sheets (from `data/materials.json` or custom: L, W, thickness, quantity, grain), kerf, trimming margins, method, number of speakers.
+- Parts: generated by `geometry.panels()` × number of speakers, sizes corrected for the joint type, rotation forbidden when grain matters.
+- Algorithms:
+  - **guillotine** (saws, store): guillotine heuristics (best area / shortest leftover, horizontal vs vertical first), several sort orders, then randomised local search within a time budget (~1 s in the worker);
+  - **CNC**: free rectangle placement (MaxRects) with bit-diameter spacing, holes as contours.
+- Grouping of identical settings (table saw) and cut order.
+- Outputs: cut list, dimensioned plans per sheet, waste ratio, number of sheets, **maximum number of speakers** from the stock (binary search on the count).
+- If it does not fit: alternative proportions at constant volume, effect shown on the curve (the dependency graph does this naturally).
+
+### 9.1 Materials
+
+`data/materials.json` lists density, common thicknesses, common retail sheet formats, grain, relative cost, acoustic suitability and notes. Defaults: MDF, birch plywood, poplar plywood, particle board, melamine board, glued laminated pine, three-layer spruce, OSB/3. The acoustic rating drives warnings (e.g. OSB on a midrange enclosure → suggest sealing and bracing), not prohibitions. Density feeds the speaker's mass, which matters for portable builds.
+
+---
+
+## 10. Interface
+
+### 10.1 Layout
+
+```
+┌───────────────┬──────────────────────────────┬──────────────────────┐
+│ Steps         │                              │  Charts              │
+│ 1 Context     │        3D view               │  (SPL, Z, excursion, │
+│ 2 Drivers     │                              │   vent speed…)       │
+│ 3 Loading     │                              │  faded = previous    │
+│ 4 Enclosure   ├──────────────────────────────┤                      │
+│ 5 Crossover   │  Parameters of the current   │  reliability badge   │
+│ 6 Room        │  step (hover → influence)    │                      │
+│ 7 Cutting     │                              │  alerts              │
+│ 8 Export      │                              │                      │
+└───────────────┴──────────────────────────────┴──────────────────────┘
+```
+
+Mobile: tabs for 3D / charts / parameters; long press = context menu.
+
+### 10.2 Driver picker (lot 1)
+
+- Single search field: brand + model, fuzzy, instant (index built in memory).
+- Filters: kind, nominal size, impedance, Fs, Qts, Vas.
+- Each result shows its origin (published / open data / my imports) and a completeness badge (T/S complete, mechanical data missing, curves available).
+- Picking a driver with missing values opens a short form for just those values, with the datasheet link if known.
+- "Import a file" and "Enter manually" are always one click away.
+
+### 10.3 3D view (lot 2)
+
+- Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.
+- Right click / long press on a panel (raycasting): make transparent / opaque, hide, isolate, "Show all".
+- Exploded, section and dimension views. Temporary highlight of changed elements. Visual alerts (collision in red, vent sticking out, radiator clearance).
+- Drivers drawn simply (ring + cone + cylindrical magnet, real dimensions). Feet drawn when a radiator is on the bottom.
+
+### 10.4 Projects
+
+IndexedDB, project list, duplicate, compare (two projects overlaid on the charts), export / import `.boxwright.json`. Optional sharing by URL (compressed project in the `#` fragment, no server).
+
+---
+
+## 11. Driver bank
+
+### 11.1 Three layers
+
+| Layer | Content | Stored | Licence |
+|---|---|---|---|
+| **Published** | Curated drivers, one reviewed file each, with datasheet link and mechanical data | `data/drivers/` in the repo | CC-BY-4.0 (ours) |
+| **Remote open data** | Large third-party open dataset, fetched by the browser, cached in IndexedDB | Not in the repo | The source's own licence |
+| **Local** | User imports (files, manual entry) | User's IndexedDB only | Not published |
+
+All three are merged in the picker. A local or remote driver can be "promoted" to the published set through a pull request that adds the missing provenance.
+
+### 11.2 Importers (lot 1)
+
+| Format | Status |
+|---|---|
+| Boxwright native JSON | Lot 1 (reference format) |
+| CSV with units in column names | Lot 1 |
+| FRD / ZMA text curves | Lot 1 |
+| Boxdex JSON | Lot 1 if the remote layer is approved (section 11.3) |
+| VituixCAD `VituixCAD_drivers.txt`, WinISD `.wdr`, Hornresp driver files | Lot 1 or 2, written against real exported files (formats are not publicly documented) |
+
+Fixtures in `data/examples/`, including error cases (missing values, inconsistent Q).
+
+### 11.3 Remote open source: Boxdex — **Decided: option A**
+
+[Boxdex](https://github.com/blamas/boxdex) is an open project with about 5,900 driver files (one JSON per driver, T/S parameters, nominal size, power, sensitivity), declared **CC0-1.0** for the driver data, active as of December 2026.
+
+Caveats, from its own documentation:
+
+- most entries come from third-party parameter aggregators; provenance is "uneven and mostly unrecorded", and several hundred entries have no source link;
+- no mechanical data (cutout diameter, depth), no FRD / ZMA.
+
+CC0 means Boxdex waives its own rights, but it cannot waive the rights of the aggregators it copied from. In the EU, the maker of a database has a specific right (sui generis database right) against the extraction of a substantial part of it, even when each value is a plain fact.
+
+Options:
+
+- **A. Remote layer (recommended).** The browser lists the Boxdex files through the GitHub API (one call for the file tree, pinned to a commit) and fetches a driver's JSON from `raw.githubusercontent.com` when it is picked. Nothing is republished by Boxwright. Same user experience, no legal exposure, cached in IndexedDB. Risk: depends on that repository staying online (mitigated by the cache and by promoting drivers to the published set).
+- **B. Copy into the published bank.** Simpler, works offline, but Boxwright republishes data of uncertain origin under its own name.
+- **C. Don't use it.** The bank starts small; users rely on imports.
+
+Mechanical data missing from Boxdex is filled as `estimated` from the nominal size (geometry only, with a warning) until the user confirms it.
+
+### 11.4 Network connectors (lot 3)
+
+Node script per source in `connectors/<source>/`: robots.txt check, rate limit, cache, normalised output (partial `Driver` + provenance), disagreement report. Run manually (`workflow_dispatch`) or on a schedule; it **opens a pull request**, never commits directly. Source priority: manufacturer > third-party database > retailer. Retailer connectors collect product links; prices only if cheap to maintain.
+
+---
+
+## 12. Delivery plan
+
+| Lot | Content | Done when |
+|---|---|---|
+| **0 — Skeleton** | Monorepo, MIT `LICENSE`, `DATA_LICENSE.md`, CI (lint / test / build), Pages deployment, empty React app, `units` package | Public URL shows the app |
+| **1 — MVP** | Driver schema + validators + importers (native JSON, CSV, FRD/ZMA, Boxdex if approved), driver picker, ~20 curated drivers + a few passive radiators, single solver (sealed, vented, passive radiator), loading recommendation, rectangular box (dimensions only), radiator placement rear / bottom with feet clearance, charts (SPL, Z, excursion, vent speed), projects in IndexedDB, 3 validation cases | Pick a driver → compared sealed / vented / radiator curves on the published site |
+| **2** | Baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Consistent 3D, net volume and cutting plan |
+| **3** | Multi-way, FRD / ZMA in the sum, active then passive crossovers, VituixCAD / WinISD importers if not done, first network connector, retailer links | Sum of ways with FRD / ZMA |
+| **4** | Room, multiple speakers, level map, outdoor | Comparison of placements |
+| **5** | Slanted faces, portable format, battery, water resistance, CNC + DXF | A complete portable project down to the cutting plan |
+
+---
+
+## 13. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Small or legally fragile driver bank | Three-layer bank; first-class imports; explicit data licence; promotion through PRs |
+| Poorly calibrated simulation → loss of trust | Validation cases in CI; reliability badge on every curve |
+| Scope creep | Lots with a "done when" criterion; engine decoupled from the UI |
+| Performance (room, cutting) | Web Workers, debounce, adaptive frequency resolution |
+| Remote source disappears or changes format | Pinned commit, IndexedDB cache, adapter tests on fixtures |
+| Project format changes | `schemaVersion` + tested migrations |
+
+---
+
+## 14. Open decisions
+
+None at the moment. Boxdex is used as a remote layer (option A, section 11.3).

@@ -1,0 +1,4 @@
+brand,model,kind,re_ohm,le_mh,fs_hz,qts,qes,qms,vas_l,sd_cm2,xmax_mm,bl_tm,mms_g,z_nominal_ohm,power_w,sensitivity_db,outer_diameter_mm,cutout_diameter_mm,depth_mm,source_url
+Example,Synthetic W165,woofer,5.6,0.35,40.56,0.459,0.52,3.964,26.61,132,5,6.2,14,8,60,86.5,170,146,78,
+Example,Synthetic Missing Data,woofer,3.2,,52,0.38,,,12.5,85,,,,4,40,84,,,,
+Example,Synthetic Inconsistent Q,woofer,6.1,0.5,35,0.60,0.40,4.0,40,214,6,7.5,25,8,100,88,220,185,95,

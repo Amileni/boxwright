@@ -1,0 +1,94 @@
+{
+  "$comment": "Default sheet materials. Densities are typical values; sheet sizes are common European retail formats (indicative, check your store). All lengths in mm, density in kg/m^3.",
+  "schemaVersion": 1,
+  "materials": [
+    {
+      "id": "mdf",
+      "name": "MDF",
+      "density": 720,
+      "thicknesses": [10, 12, 16, 18, 19, 22, 25],
+      "sheets": [[2440, 1220], [2500, 1250], [2800, 2070], [1220, 610], [1200, 600]],
+      "grain": false,
+      "cost": "low",
+      "acoustic": "good",
+      "notes": "Reference material for enclosures: dense, uniform, easy to machine. Swells with water: seal it. Dust is harmful, wear a mask."
+    },
+    {
+      "id": "birch-plywood",
+      "name": "Birch plywood",
+      "density": 680,
+      "thicknesses": [12, 15, 18, 21, 24],
+      "sheets": [[2500, 1250], [1525, 1525], [1250, 625]],
+      "grain": true,
+      "cost": "high",
+      "acoustic": "very good",
+      "notes": "Stiff and light for its strength, holds screws well, good for portable builds. Exterior grade (WBP) for water-resistant projects."
+    },
+    {
+      "id": "poplar-plywood",
+      "name": "Poplar plywood",
+      "density": 450,
+      "thicknesses": [10, 12, 15, 18, 22],
+      "sheets": [[2500, 1220], [2440, 1220], [1220, 610]],
+      "grain": true,
+      "cost": "medium",
+      "acoustic": "fair",
+      "notes": "Light and cheap plywood. Less stiff and less dense than birch: add bracing on large panels."
+    },
+    {
+      "id": "particle-board",
+      "name": "Particle board (chipboard)",
+      "density": 650,
+      "thicknesses": [10, 12, 16, 18, 19, 22, 25],
+      "sheets": [[2500, 1250], [2800, 2070], [2050, 925]],
+      "grain": false,
+      "cost": "very low",
+      "acoustic": "fair",
+      "notes": "Cheapest option. Weak edges and poor screw holding: prefer glue and inserts. Very sensitive to moisture: indoor only."
+    },
+    {
+      "id": "melamine-board",
+      "name": "Melamine-faced particle board",
+      "density": 660,
+      "thicknesses": [16, 18, 19],
+      "sheets": [[2500, 1250], [2800, 2070], [2500, 600], [2500, 400], [2000, 600]],
+      "grain": false,
+      "cost": "low",
+      "acoustic": "fair",
+      "notes": "Finished surface, no painting needed. Glue does not hold on the melamine face: sand or use screws and edge joints. Shelf formats suit small enclosures."
+    },
+    {
+      "id": "pine-panel",
+      "name": "Glued laminated pine panel",
+      "density": 480,
+      "thicknesses": [18, 20, 28],
+      "sheets": [[2000, 600], [2500, 600], [2000, 400], [2500, 400], [1200, 600]],
+      "grain": true,
+      "cost": "low",
+      "acoustic": "fair",
+      "notes": "Solid wood, nice look, sold as shelving panels. Moves with humidity across the grain: avoid rigid glued boxes larger than the panel width allows, or leave the finish breathable."
+    },
+    {
+      "id": "spruce-panel",
+      "name": "Three-layer spruce panel",
+      "density": 470,
+      "thicknesses": [19, 27],
+      "sheets": [[2500, 1250], [2050, 1250]],
+      "grain": true,
+      "cost": "medium",
+      "acoustic": "fair",
+      "notes": "Cross-laminated softwood, more stable than single-layer pine. Light."
+    },
+    {
+      "id": "osb3",
+      "name": "OSB/3",
+      "density": 620,
+      "thicknesses": [9, 12, 15, 18, 22],
+      "sheets": [[2500, 1250], [2440, 1220], [2500, 675]],
+      "grain": true,
+      "cost": "very low",
+      "acoustic": "poor",
+      "notes": "Cheap and strong, but uneven surface and possible air leaks through the strands: seal the inside, line the baffle. Better for subwoofers than for mid/high enclosures."
+    }
+  ]
+}

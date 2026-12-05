@@ -1,0 +1,12 @@
+{
+  "name": "@boxwright/units",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Physical quantities, unit conversion and formatting. Everything is SI internally.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false
+}
