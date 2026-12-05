@@ -52,7 +52,11 @@ export interface LayoutInput {
   driverOuter: number;
   /** Driver offset from the automatic position: x to the right, y downwards, m. */
   driverOffset?: { x: number; y: number };
-  port?: { diameter: number; count: number };
+  port?: {
+    diameter: number;
+    count: number;
+    /** Baffle hole, m. Default: bore + 6 mm. */ holeDiameter?: number;
+  };
   radiator?: { outerDiameter: number; count: number; face: RadiatorFace };
 }
 
@@ -155,7 +159,7 @@ export function boxPanels(
       kind: 'port',
       u: p.x,
       v: p.y,
-      diameter: (input.port?.diameter ?? 0) + 0.006,
+      diameter: input.port?.holeDiameter ?? (input.port?.diameter ?? 0) + 0.006,
     });
   }
   if (input.radiator) {

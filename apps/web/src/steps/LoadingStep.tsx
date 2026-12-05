@@ -1,7 +1,15 @@
-import { LOAD_LABELS, PORT_DIAMETERS, type Candidate, type LoadKind } from '@boxwright/engine';
+import {
+  LOAD_LABELS,
+  PORT_DIAMETERS,
+  PRINTED_PORT_DIAMETERS,
+  portPipeResonance,
+  type Candidate,
+  type LoadKind,
+} from '@boxwright/engine';
 import type { RadiatorFace } from '@boxwright/geometry';
 import { useState } from 'react';
-import { radiatorFromDriver, type ProjectResult } from '@boxwright/project';
+import { optimisePort, radiatorFromDriver, type ProjectResult } from '@boxwright/project';
+import { material } from '../lib/materials.ts';
 import { PUBLISHED } from '../lib/library.ts';
 import { FormatWarning } from '../components/FormatWarning.tsx';
 import { Choice, NumberField, SelectField } from '../components/fields.tsx';
@@ -146,9 +154,14 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
                 <SelectField
                   label="Port diameter"
                   node="load"
-                  value={project.load.portDiameter ?? sel.load.port.diameter}
-                  options={PORT_DIAMETERS.map((d) => ({
-                    value: d,
+                  value={
+                    Math.round((project.load.portDiameter ?? sel.load.port.diameter) * 1000) / 1000
+                  }
+                  options={(project.load.portStyle === 'printed'
+                    ? PRINTED_PORT_DIAMETERS
+                    : PORT_DIAMETERS
+                  ).map((d) => ({
+                    value: Math.round(d * 1000) / 1000,
                     label: `Ø ${Math.round(d * 1000)} mm`,
                   }))}
                   onChange={(v) => update((p) => void (p.load.portDiameter = v))}
@@ -186,11 +199,20 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
             </>
           )}
 
+          {chosen === 'vented' && <PortOptions result={result} />}
+
           <button
             type="button"
             className="button"
             onClick={() =>
-              update((p) => void (p.load = { kind: chosen, radiatorFace: p.load.radiatorFace }))
+              update(
+                (p) =>
+                  void (p.load = {
+                    kind: chosen,
+                    radiatorFace: p.load.radiatorFace,
+                    ...(p.load.portStyle ? { portStyle: p.load.portStyle } : {}),
+                  }),
+              )
             }
           >
             Reset to automatic
@@ -310,5 +332,98 @@ function RadiatorPicker() {
       />
       {custom && <RealRadiatorForm />}
     </>
+  );
+}
+
+/** Port style (store tube or 3D-printed), flare, wall, and the optimiser (DESIGN.md, 10.7). */
+function PortOptions({ result }: { result: ProjectResult }) {
+  const project = useApp((s) => s.project);
+  const update = useApp((s) => s.update);
+  const [message, setMessage] = useState<string>();
+  const printed = project.load.portStyle === 'printed';
+  const sel = result.selected;
+  const port = sel?.load.kind === 'vented' ? sel.load.port : undefined;
+  const routes = result.portRoutes;
+
+  const optimise = () => {
+    const r = optimisePort(project, (id) => material(id)?.density);
+    if (!r.ok) {
+      setMessage(r.reason);
+      return;
+    }
+    const b = r.best;
+    update((p) => void (p.load = b.load));
+    setMessage(
+      `Deepest flat response that can be built: F3 ${b.f3.toFixed(0)} Hz in ${(b.vb * 1000).toFixed(1)} L, tuned to ${b.fb.toFixed(0)} Hz${b.peak > 0 ? `, bump +${b.peak.toFixed(1)} dB` : ''}.${b.rank > 0 ? ` (${b.rank} better alignments had no buildable port.)` : ''}`,
+    );
+  };
+
+  return (
+    <div className="port-options">
+      <Choice<'tube' | 'printed'>
+        label="Port"
+        node="load"
+        value={project.load.portStyle ?? 'tube'}
+        options={[
+          { value: 'tube', label: 'Store tube', detail: 'Straight PVC or port kit' },
+          {
+            value: 'printed',
+            label: '3D-printed',
+            detail: 'Flared mouths, folded if needed, STL export',
+          },
+        ]}
+        onChange={(v) =>
+          update((p) => {
+            p.load.portStyle = v;
+            delete p.load.portDiameter;
+          })
+        }
+      />
+      {printed && (
+        <div className="field-grid">
+          <SelectField
+            label="Flared mouths"
+            node="load"
+            value={project.load.portFlare ?? 0.5}
+            options={[
+              { value: 0, label: 'None (square cut)' },
+              { value: 0.3, label: 'Small (0.3 × radius)' },
+              { value: 0.5, label: 'Medium (0.5 × radius)' },
+              { value: 1, label: 'Large (1 × radius)' },
+            ]}
+            onChange={(v) => update((p) => void (p.load.portFlare = v))}
+          />
+          <NumberField
+            label="Wall thickness"
+            node="load"
+            unit="mm"
+            value={project.load.portWall}
+            auto={0.0024}
+            onChange={(v) =>
+              update((p) => (v === undefined ? delete p.load.portWall : (p.load.portWall = v)))
+            }
+          />
+        </div>
+      )}
+      {port && (
+        <p className="small muted">
+          {port.count} × Ø {Math.round(port.diameter * 1000)} mm, {Math.round(port.length * 1000)}{' '}
+          mm long
+          {port.flare
+            ? `, mouths flared to Ø ${Math.round((port.diameter + 2 * port.flare) * 1000)} mm`
+            : ''}
+          . Pipe resonance near {portPipeResonance(port).toFixed(0)} Hz.
+          {routes?.length
+            ? routes[0]!.fits
+              ? ` Route: ${routes[0]!.kind === 'straight' ? 'straight' : routes[0]!.kind === 'L' ? `one bend, ${routes[0]!.direction}` : `two bends, ${routes[0]!.direction}`}, ${Math.round(routes[0]!.clearance * 1000)} mm free in front of the inner mouth.`
+              : ` ${routes[0]!.reason}`
+            : ''}
+        </p>
+      )}
+      <button type="button" className="button" onClick={optimise}>
+        Optimise for the deepest flat bass
+      </button>
+      {message && <p className="notice small">{message}</p>}
+    </div>
   );
 }

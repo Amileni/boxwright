@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import type { BoxResult, Panel, PanelId, RadiatorFace } from '@boxwright/geometry';
+import { BufferAttribute, BufferGeometry } from 'three';
+import {
+  portMesh,
+  type BoxResult,
+  type Panel,
+  type PanelId,
+  type PortGeometry,
+  type PortRoute,
+  type RadiatorFace,
+} from '@boxwright/geometry';
 import type { ProjectResult } from '@boxwright/project';
 import { useView } from '../lib/view.ts';
 
@@ -122,7 +131,19 @@ function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
         </mesh>
       </group>,
     );
-    if (load.kind === 'vented') {
+    if (load.kind === 'vented' && result.portRoutes && result.portGeometry) {
+      result.portRoutes.forEach((route, i) => {
+        items.push(
+          <PrintedPort
+            key={`printed${i}`}
+            route={route}
+            geometry={result.portGeometry!}
+            box={box}
+            gap={gap}
+          />,
+        );
+      });
+    } else if (load.kind === 'vented') {
       layout.ports.forEach((p, i) => {
         const r = load.port.diameter / 2;
         const len = load.port.length;
@@ -191,6 +212,46 @@ function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
     }
   }
   return <>{items}</>;
+}
+
+/** 3D-printed port: the same mesh as the STL export, in box coordinates. */
+function PrintedPort({
+  route,
+  geometry,
+  box,
+  gap,
+}: {
+  route: PortRoute;
+  geometry: PortGeometry;
+  box: BoxResult;
+  gap: number;
+}) {
+  const geo = useMemo(() => {
+    const mesh = portMesh(route, geometry, 32);
+    const pos = new Float32Array(mesh.positions.length);
+    for (let i = 0; i < mesh.positions.length; i += 3) {
+      const [x, y, z] = toThree(box, [
+        mesh.positions[i]!,
+        mesh.positions[i + 1]!,
+        mesh.positions[i + 2]!,
+      ]);
+      pos.set([x, y, z + gap], i);
+    }
+    // Mirroring z flips the winding: swap two vertices of each triangle.
+    const idx = mesh.indices.slice();
+    for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2]!, idx[i + 1]!];
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }, [route, geometry, box, gap]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return (
+    <mesh geometry={geo}>
+      <meshStandardMaterial color={route.fits ? '#3d7bd9' : '#d9483d'} roughness={0.6} />
+    </mesh>
+  );
 }
 
 /** Panels whose size changed since the previous model, highlighted briefly. */

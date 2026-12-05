@@ -381,6 +381,24 @@ Computed in a Web Worker: about 25 drivers × (3 loadings + radiator pairs) simu
 
 Tests: a known driver and radiator pair is proposed for the matching format; rejection rules (port too long, radiator too small, Qtc out of range); explanation when nothing fits.
 
+### 10.7 3D-printed ports and response optimisation
+
+**Port model** (`packages/engine`). A port can have flared mouths: a quarter-circle round-over of radius R_f at each end, tangent to the bore. Its acoustic mass is integrated along the centreline, M = ρ·∫dx/S(x), plus the end corrections taken at the mouth radius; the length for a tuning is solved by bisection. Bends are assumed not to change the mass. The first pipe resonance c / (2·L_eff) is reported.
+
+**Sizing.** Store tubes keep the common diameters and the 17 m/s limit. Printed ports try every bore from 20 to 120 mm in 5 mm steps, with R_f = 0.5 × the bore radius by default and a 20 m/s limit at the bore (flared mouths are much quieter than square-cut tubes: rule of thumb). They may be longer than the box: the route check decides.
+
+**Route** (`packages/geometry`, `planPortRoute`). From the flange on the front, in order of preference:
+
+1. straight, if the inner mouth keeps at least one mouth diameter of free air (20 mm minimum) in front of the back wall;
+2. one 90° bend (L) up, down, left or right, the first leg as long as the depth allows;
+3. two bends (U), coming back towards the front.
+
+Bend radius on the centreline: one outer diameter of the tube. Every route is sampled and rejected if the tube touches a wall or the driver (seen as a cylinder of the cutout diameter, as deep as the driver). The baffle hole is sized for the tube.
+
+**Printable mesh** (`portMesh`, `toStl`). The tube is swept along the route with rotation-minimising frames: inner and outer surfaces, end annuli, an 8 mm × 3 mm flange glued on the outside of the baffle; wall 2.4 mm by default. The mesh is watertight (tested). Binary STL in millimetres, flange on the build plate. Above a 250 mm build height, `printParts` cuts the first straight leg and gives the first part a 12 mm socket (0.2 mm clearance) the second slides into. The 3D view shows the same mesh.
+
+**Optimiser** (`optimiseVentedTuning`, `optimisePort`). A grid of net volumes (up to the format limit) and tunings (0.45 to 1.8 × Fs) is simulated with the full model; designs with a bass bump above 0.5 dB are rejected and the rest ranked by F3, then by volume. The best ones are sized and checked with the whole project calculation (air speed, length, route) until one can be built. With the RS150-8 in a bookshelf format: 20 L tuned to 41 Hz, F3 44 Hz, against 11.4 L and 56 Hz for the rule-of-thumb alignment.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

@@ -124,6 +124,13 @@ export async function reportPdf(
       if (result.box?.portFit === 'needs-bend')
         line('The port is longer than the box depth: use an elbow.', 10);
       if (result.box?.portFit === 'too-long') line('! The port does not fit in the box.', 10);
+      if (project.load.portStyle === 'printed' && result.portRoutes?.[0]) {
+        const r = result.portRoutes[0];
+        line(
+          `3D-printed port (STL export): ${r.kind === 'straight' ? 'straight' : r.kind === 'L' ? 'one bend' : 'two bends'}, baffle hole ${mm(r.baffleHole)} mm${p.flare ? `, mouths flared to ${mm(p.diameter + 2 * p.flare)} mm` : ''}`,
+          10,
+        );
+      }
     }
     if (sel.load.kind === 'passive-radiator') {
       const r = sel.load.radiator;

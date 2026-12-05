@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseDriver, type Driver } from '@boxwright/drivers';
+import { isWatertight, portMesh } from '@boxwright/geometry';
 import {
   FORMATS,
   contextTargets,
@@ -9,6 +10,7 @@ import {
   proposeBuilds,
   stepComplete,
   computeProject,
+  optimisePort,
   planCutting,
   newProject,
   type FormatId,
@@ -171,5 +173,46 @@ describe('cutting plan', () => {
       { ...mdf, grain: true },
     );
     expect(cut.parts.every((p) => !p.canRotate)).toBe(true);
+  });
+});
+
+describe('printed ports and optimisation', () => {
+  function bookshelf(style: 'tube' | 'printed') {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'bookshelf',
+    };
+    p.driver = byModel('RS150-8');
+    p.load = { kind: 'vented', radiatorFace: 'rear', portStyle: style };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    return p;
+  }
+
+  it('routes a printed port inside the box and sizes the baffle hole for it', () => {
+    const r = computeProject(bookshelf('printed'));
+    expect(r.portRoutes?.length).toBeGreaterThan(0);
+    expect(r.portRoutes!.every((x) => x.fits)).toBe(true);
+    const port = r.selected!.load.kind === 'vented' ? r.selected!.load.port : undefined;
+    expect(port?.flare).toBeGreaterThan(0);
+    const hole = r.panels!.find((p) => p.id === 'front')!.holes.find((h) => h.kind === 'port')!;
+    expect(hole.diameter).toBeCloseTo(r.portRoutes![0]!.baffleHole, 9);
+    const mesh = portMesh(r.portRoutes![0]!, r.portGeometry!);
+    expect(isWatertight(mesh)).toBe(true);
+  });
+
+  it('optimises for the deepest flat response that can be built', () => {
+    const p = bookshelf('printed');
+    const auto = computeProject(p);
+    const opt = optimisePort(p);
+    expect(opt.ok).toBe(true);
+    if (!opt.ok) return;
+    expect(opt.best.peak).toBeLessThanOrEqual(0.5);
+    expect(opt.best.vb).toBeLessThanOrEqual(0.02 + 1e-12);
+    const applied = computeProject({ ...p, load: opt.best.load });
+    expect(applied.box?.portFit).not.toBe('too-long');
+    expect(applied.selected!.f3!).toBeLessThanOrEqual(auto.selected!.f3! * 1.02);
   });
 });

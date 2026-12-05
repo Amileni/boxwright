@@ -8,3 +8,4 @@ export * from './formats.ts';
 export * from './estimate.ts';
 export * from './proposals.ts';
 export * from './build.ts';
+export * from './optimise.ts';

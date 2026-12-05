@@ -36,6 +36,9 @@ export const projectSchema = z.object({
     fb: z.number().positive().optional(),
     portDiameter: z.number().positive().optional(),
     portCount: z.number().int().min(1).max(4).optional(),
+    portStyle: z.enum(['tube', 'printed']).optional(),
+    portFlare: z.number().min(0).max(2).optional(),
+    portWall: z.number().positive().optional(),
     radiatorCount: z.number().int().min(1).max(4).optional(),
     radiatorFace: z.enum(['rear', 'bottom', 'left', 'right']),
     radiator: z

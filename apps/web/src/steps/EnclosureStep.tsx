@@ -232,11 +232,15 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
               <>
                 <dt>Port</dt>
                 <dd className={box.portFit === 'too-long' ? 'danger' : ''}>
-                  {box.portFit === 'straight'
-                    ? 'fits straight'
-                    : box.portFit === 'needs-bend'
-                      ? 'needs an elbow'
-                      : 'does not fit'}
+                  {result.portRoutes?.[0]
+                    ? result.portRoutes[0].fits
+                      ? `3D-printed, ${result.portRoutes[0].kind === 'straight' ? 'straight' : result.portRoutes[0].kind === 'L' ? 'one bend' : 'two bends'} (STL in Export)`
+                      : '3D-printed, does not fit'
+                    : box.portFit === 'straight'
+                      ? 'fits straight'
+                      : box.portFit === 'needs-bend'
+                        ? 'needs an elbow (or a 3D-printed port)'
+                        : 'does not fit'}
                 </dd>
               </>
             )}

@@ -95,6 +95,10 @@ There is no official public API covering drivers. Do not depend on a single sour
 - Vent: check air speed, whether the length fits, and pipe resonances.
 - Passive radiator: Sd, Mms, Cms, Qms, Xmax, added mass for tuning. As a first approach, aim for a displacement (Sd·Xmax) about twice that of the active driver.
 
+**[Request]** 3D-printed ports: when a straight port does not fit and needs an elbow, model the port in 3D (with its bends) and export an STL file ready to print. Optimise the design for the best frequency response given the driver and the box.
+
+**[Decision]** Done after lot 2 (DESIGN.md, section 10.7): flared printed ports routed inside the box (straight, one or two bends), STL export split to fit a common printer, and an optimiser for the deepest flat vented response that can be built.
+
 **[Decision]** Passive radiator placement is free, with a preference for hidden positions: rear panel or underneath the enclosure.
 
 **[Proposal]** A bottom-mounted radiator needs feet: clearance of at least D/4 + Xmax (D = radiator diameter) so the air path is not choked. A rear-mounted one needs a similar minimum distance to the wall, shown as an installation note.
@@ -302,4 +306,5 @@ There is no official public API covering drivers. Do not depend on a single sour
 | Interface | Light / dark theme switch; step number inverted when the step is complete |
 | Speaker size | Format chosen in the context step; box volume and size estimated for each driver in the picker (lot 2) |
 | Build proposals | From the usage and format, propose complete builds (driver + passive radiators or port); searching a known driver stays possible (lot 2) |
+| Printed ports | Flared 3D-printed ports, folded inside the box, STL export; vented optimiser for the deepest flat response |
 | Open driver data | Boxdex (CC0) loaded by the browser as a remote source, not republished (DESIGN.md, section 11.3) |

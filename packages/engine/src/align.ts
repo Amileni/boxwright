@@ -1,4 +1,10 @@
-import { boxCompliance, portLengthFor, radiatorResonance, radiatorTuning } from './acoustics.ts';
+import {
+  boxCompliance,
+  portLengthFor,
+  portPipeResonance,
+  radiatorResonance,
+  radiatorTuning,
+} from './acoustics.ts';
 import type { PassiveRadiator, PassiveRadiatorLoad, Port, SealedLoad, VentedLoad } from './load.ts';
 import { DEFAULT_PORT_VELOCITY } from './metrics.ts';
 import { voltageForPower, type SimDriver } from './params.ts';
@@ -112,7 +118,22 @@ export interface VentedOptions {
   /** Force a tuning instead of the automatic one. */
   fb?: number;
   vb?: number;
+  /** Flared mouths: round-over radius as a fraction of the bore radius. */
+  flareRatio?: number;
+  /** Bore diameters to try, m. Default: common tube sizes. */
+  diameters?: number[];
+  /** Longest acceptable port, m. Default 2.5·∛Vb (a straight tube). */
+  maxLength?: number;
 }
+
+/** Bores a 3D-printed port can have: 20 to 120 mm in 5 mm steps. */
+export const PRINTED_PORT_DIAMETERS = Array.from({ length: 21 }, (_, i) => 0.02 + i * 0.005);
+
+/**
+ * Air speed limit at the bore of a flared port, m/s. Flared mouths make far less
+ * turbulence noise than square-cut tubes (rule of thumb, 17 m/s for tubes).
+ */
+export const FLARED_PORT_VELOCITY = 20;
 
 /** Vented alignment + smallest port that keeps the air speed under the limit. */
 export function designVented(d: SimDriver, opts: VentedOptions): VentedDesign {
@@ -133,13 +154,18 @@ export function designVented(d: SimDriver, opts: VentedOptions): VentedDesign {
   const endCorrection = opts.endCorrection ?? 1.46;
   const power = d.powerRms ? Math.min(opts.power, d.powerRms) : opts.power;
   const voltage = voltageForPower(d, power);
-  const maxLength = 2.5 * Math.cbrt(vb);
+  const maxLength = opts.maxLength ?? 2.5 * Math.cbrt(vb);
 
   let chosen: Port | undefined;
   let fallback: Port | undefined;
   for (const count of [1, 2]) {
-    for (const diameter of PORT_DIAMETERS) {
-      const base = { diameter, count, endCorrection };
+    for (const diameter of opts.diameters ?? PORT_DIAMETERS) {
+      const base = {
+        diameter,
+        count,
+        endCorrection,
+        ...(opts.flareRatio ? { flare: (opts.flareRatio * diameter) / 2 } : {}),
+      };
       const length = portLengthFor(vb, fb, base);
       if (length < 0.01) continue;
       const port: Port = { ...base, length };
@@ -161,6 +187,11 @@ export function designVented(d: SimDriver, opts: VentedOptions): VentedDesign {
       message: `No port fits: either too long for the box or air speed above ${vMax} m/s at ${Math.round(power)} W. Consider a passive radiator.`,
     });
   }
+  const pipe = portPipeResonance(chosen);
+  notes.push({
+    level: 'info',
+    message: `Port pipe resonance near ${pipe.toFixed(0)} Hz: damping material in the box, away from the inner mouth, keeps it quiet.`,
+  });
   return { load: { kind: 'vented', vb, port: chosen, ql: 7 }, fb, notes };
 }
 

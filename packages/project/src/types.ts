@@ -47,6 +47,12 @@ export interface LoadChoice {
   fb?: number;
   portDiameter?: number;
   portCount?: number;
+  /** Store tube (straight, square-cut) or 3D-printed port (flared, folded if needed). */
+  portStyle?: 'tube' | 'printed';
+  /** Printed ports: mouth round-over radius as a fraction of the bore radius. */
+  portFlare?: number;
+  /** Printed ports: wall thickness, m. */
+  portWall?: number;
   radiatorCount?: number;
   radiatorFace: RadiatorFace;
   /** Real radiator; omit to use a computed one. */

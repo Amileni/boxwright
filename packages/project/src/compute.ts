@@ -7,6 +7,9 @@ import {
   type DriverIssue,
 } from '@boxwright/drivers';
 import {
+  DEFAULT_PORT_VELOCITY,
+  FLARED_PORT_VELOCITY,
+  PRINTED_PORT_DIAMETERS,
   baffleCorrection,
   designPassiveRadiator,
   designVented,
@@ -20,6 +23,7 @@ import {
   type Candidate,
   type Load,
   type LoadKind,
+  type Port,
   type Recommendation,
   type SimDriver,
   type Targets,
@@ -27,6 +31,10 @@ import {
 import {
   baffleLayout,
   boxPanels,
+  planPortRoute,
+  type LayoutInput,
+  type PortGeometry,
+  type PortRoute,
   sizeRectangularBox,
   type BaffleLayout,
   type Panel,
@@ -59,6 +67,7 @@ export function analyseDriver(raw: Driver): DriverState {
 
 export function hasLoadOverrides(choice: LoadChoice): boolean {
   return (
+    choice.portStyle === 'printed' ||
     choice.vb !== undefined ||
     choice.fb !== undefined ||
     choice.portDiameter !== undefined ||
@@ -86,7 +95,11 @@ export function designFor(
     ...(choice.fb !== undefined ? { fb: choice.fb } : {}),
   };
   if (kind === 'vented') {
-    const design = designVented(sim, { ...common, power: targets.power });
+    const design = designVented(sim, {
+      ...common,
+      power: targets.power,
+      ...portStyleOptions(choice, common.vb ?? targets.maxVolume),
+    });
     if (choice.portDiameter !== undefined || choice.portCount !== undefined) {
       const port = { ...design.load.port };
       if (choice.portDiameter !== undefined) port.diameter = choice.portDiameter;
@@ -138,6 +151,33 @@ export interface ProjectResult {
   layout?: BaffleLayout;
   /** Baffle step and edge diffraction, dB, on the frequencies of the response. */
   baffle?: number[];
+  /** Printed ports: tube geometry and one route per port. */
+  portGeometry?: PortGeometry;
+  portRoutes?: PortRoute[];
+}
+
+/** Printed tube for a vented design: flange 8 mm wide, 3 mm thick. */
+export function printedPortGeometry(port: Port, choice: LoadChoice): PortGeometry {
+  return {
+    throatRadius: port.diameter / 2,
+    flare: port.flare ?? 0,
+    wall: choice.portWall ?? 0.0024,
+    flangeWidth: 0.008,
+    flangeThickness: 0.003,
+  };
+}
+
+/** Sizing options for printed ports: any bore, flared mouths, folds allowed. */
+function portStyleOptions(choice: LoadChoice, vb: number | undefined) {
+  if (choice.portStyle !== 'printed') return {};
+  const flareRatio = choice.portFlare ?? 0.5;
+  return {
+    diameters: PRINTED_PORT_DIAMETERS,
+    flareRatio,
+    maxPortVelocity: flareRatio > 0 ? FLARED_PORT_VELOCITY : DEFAULT_PORT_VELOCITY,
+    // Folded ports can be longer than the box; the route check decides.
+    ...(vb ? { maxLength: 5 * Math.cbrt(vb) } : {}),
+  };
 }
 
 export function computeProject(
@@ -174,7 +214,7 @@ export function computeProject(
   const thickness = project.enclosure.thickness ?? 0.018;
   const mech = estimateMechanical(driver.driver).mechanical;
   const load = selected.load;
-  const layoutInput = {
+  const layoutInput: LayoutInput = {
     box,
     thickness,
     driverOuter: mech.outerDiameter?.value ?? 0.1,
@@ -193,6 +233,35 @@ export function computeProject(
       : {}),
   };
   result.layout = baffleLayout(layoutInput);
+
+  // Printed ports: route each one inside the box (DESIGN.md, section 10.7).
+  if (load.kind === 'vented' && project.load.portStyle === 'printed') {
+    const geometry = printedPortGeometry(load.port, project.load);
+    const routes = result.layout.ports.map((entry) =>
+      planPortRoute({
+        box,
+        thickness,
+        entry,
+        length: load.port.length,
+        port: geometry,
+        driver: {
+          x: result.layout!.driver.x,
+          y: result.layout!.driver.y,
+          radius: (mech.cutoutDiameter?.value ?? 0.09) / 2,
+          depth: mech.depth?.value ?? 0.05,
+        },
+      }),
+    );
+    result.portGeometry = geometry;
+    result.portRoutes = routes;
+    const fits = routes.every((r) => r.fits);
+    box.portFit = fits ? 'straight' : 'too-long';
+    box.warnings = box.warnings.filter((w) => !w.startsWith('The port'));
+    if (!fits) box.warnings.push(routes.find((r) => !r.fits)!.reason ?? 'The port does not fit.');
+    if (layoutInput.port)
+      layoutInput.port = { ...layoutInput.port, holeDiameter: routes[0]!.baffleHole };
+  }
+
   result.panels = boxPanels({
     ...layoutInput,
     joinery: project.enclosure.joinery ?? 'butt',

@@ -16,6 +16,8 @@ export interface Port {
   count: number;
   /** Total end correction as a multiple of the radius. 1.46 = one flanged + one free end. */
   endCorrection: number;
+  /** Round-over radius of both mouths (flared port), m. 0 or omitted = straight tube. */
+  flare?: number;
 }
 
 export interface VentedLoad {
