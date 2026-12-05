@@ -29,6 +29,16 @@ An open-source tool that, from one or more chosen drivers and a usage context:
 
 **[Proposal]** Translate these choices into numeric, editable targets: target SPL, target low-frequency extension, available amplifier power, maximum external volume, priority (bass extension, efficiency, compactness).
 
+### 2.1.1 Speaker size before choosing the driver [Request]
+
+The size of the speaker must be known before the driver is picked: today the box size is only discovered after the choice, and can turn out much larger than wanted.
+
+- In the context step, choose a format (portable, bookshelf, floor-standing, party, subwoofer) with its target volume and example outside dimensions.
+- When picking a driver, see for each one an estimate of the box volume and outside size it needs.
+- Be able to browse drivers by size class (small drivers for small boxes, etc.).
+
+**[Decision]** Added to lot 2 (DESIGN.md, section 10.5).
+
 ### 2.2 Driver bank
 
 **[Request]**
@@ -288,4 +298,5 @@ There is no official public API covering drivers. Do not depend on a single sour
 | 3D view | Complete speaker |
 | Materials | MDF, birch plywood and cheap common panels |
 | Interface | Light / dark theme switch; step number inverted when the step is complete |
+| Speaker size | Format chosen in the context step; box volume and size estimated for each driver in the picker (lot 2) |
 | Open driver data | Boxdex (CC0) loaded by the browser as a remote source, not republished (DESIGN.md, section 11.3) |

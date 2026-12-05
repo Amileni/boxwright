@@ -326,6 +326,37 @@ Mobile: tabs for 3D / charts / parameters; long press = context menu.
 - Picking a driver with missing values opens a short form for just those values, with the datasheet link if known.
 - "Import a file" and "Enter manually" are always one click away.
 
+### 10.5 Size preview before choosing the driver (lot 2)
+
+Problem: the box size is only known once the driver is chosen, and can be far larger than wanted. The size has to be visible **before** the choice.
+
+**Format in the context step.** A new question, "Format", with the target volume and example outside sizes (computed with the default proportions, panel thickness included, about 6 % added for the driver and port):
+
+| Format | Net volume | Example outside size (W × H × D) | Typical drivers | Proportions |
+|---|---|---|---|---|
+| Portable | 1–6 L | 23 × 12 × 11 cm (1.5 L) to 34 × 16 × 15 cm (5 L) | 2–4″, passive radiators | Wide |
+| Bookshelf | 5–20 L | 18 × 27 × 23 cm (6 L) to 23 × 36 × 29 cm (15 L) | 4–6.5″ | Bookshelf |
+| Floor-standing | 20–60 L | 19 × 70 × 29 cm (25 L) to 24 × 93 × 38 cm (60 L) | 6.5–8″ | Tower |
+| Party / PA | 30–120 L | 30 × 48 × 39 cm (40 L) to 42 × 68 × 55 cm (120 L) | 8–15″, high efficiency | Bookshelf |
+| Subwoofer | 25–100 L | 35 cm cube (30 L) to 51 cm cube (100 L) | 10–15″ | Cube |
+| No preference | — | — | all | Golden ratio |
+
+The format sets, as editable defaults: the maximum volume target, the proportions preset, the priority (portable → compact) and the driver size filter of the picker. A small drawing next to each option shows the box beside a familiar object for scale (e.g. a 1.5 L bottle). The context step is complete only once a format is chosen.
+
+**Estimate in the driver picker.** Each result shows, before it is picked:
+
+- the net volume range it needs, from the smallest to the largest of its sealed, vented and passive-radiator alignments, computed without the volume limit (`recommend` in `packages/engine`);
+- the matching approximate outside size, with the proportions of the format (`sizeRectangularBox`);
+- a badge: *fits the format*, *larger than the format*, or *size unknown* (data incomplete).
+
+Example: "≈ 9–16 L · about 23 × 36 × 29 cm · fits Bookshelf".
+
+- **Size classes**: chips ≤ 4″, 5–6.5″, 8″, 10″ and more, from the nominal size, else from Sd. Combined with the format filter, sorted with fitting drivers first.
+- **Boxdex drivers**: the index has no T/S values, so the visible results (at most 20 per search) are fetched on demand and cached in IndexedDB; the estimate appears as each one arrives. Already cached drivers show it at once. Never a bulk download.
+- **After the choice**: if the chosen design is larger than the format, a warning on the loading and enclosure steps proposes the options: smaller driver, passive radiator, accept a higher Qtc, or another format.
+
+Tests: volume range against `recommend`; badge logic at the range limits; no more than 20 remote fetches per search.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.
@@ -394,7 +425,7 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 |---|---|---|
 | **0 — Skeleton** | Monorepo, MIT `LICENSE`, `DATA_LICENSE.md`, CI (lint / test / build), Pages deployment, empty React app, `units` package | Public URL shows the app |
 | **1 — MVP** | Driver schema + validators + importers (native JSON, CSV, FRD/ZMA parser, Boxdex), driver picker over the three layers, single solver (sealed, vented, passive radiator), loading recommendation, rectangular box (dimensions and 2D drawing), radiator placement rear / bottom / sides with feet clearance, charts (SPL, Z, excursion, port speed / radiator excursion, max SPL, group delay), projects in IndexedDB with file export / import, light / dark theme, step completion badges, 4 internal validation cases | Pick a driver → compared sealed / vented / radiator curves on the published site |
-| **2** | Baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Consistent 3D, net volume and cutting plan |
+| **2** | **Size preview before choosing the driver** (format in the context step, volume and size estimate for each driver, size classes: section 10.5), curated driver set, baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Size known before picking a driver; consistent 3D, net volume and cutting plan |
 | **3** | Multi-way, FRD / ZMA in the sum, active then passive crossovers, VituixCAD / WinISD importers if not done, first network connector, retailer links | Sum of ways with FRD / ZMA |
 | **4** | Room, multiple speakers, level map, outdoor | Comparison of placements |
 | **5** | Slanted faces, portable format, battery, water resistance, CNC + DXF | A complete portable project down to the cutting plan |
