@@ -95,6 +95,10 @@ There is no official public API covering drivers. Do not depend on a single sour
 - Vent: check air speed, whether the length fits, and pipe resonances.
 - Passive radiator: Sd, Mms, Cms, Qms, Xmax, added mass for tuning. As a first approach, aim for a displacement (Sd·Xmax) about twice that of the active driver.
 
+**[Request]** Filters for the driver: choose digital or analog, with what is needed to build them. Standard parts only, nothing exotic for one build. Digital: the ideal values to enter in the DSP, for a chosen number of adjustable bands. Option to put the electronics inside the box or not. Consider the port output.
+
+**[Decision]** Done after lot 2 (DESIGN.md, section 10.8) for single-driver speakers: a "Filters" step with a fitted DSP EQ (N bands plus a high-pass, Equalizer APO text, biquad coefficients) or a passive baffle step network and Zobel from stock values; electronics inside the box add their volume. Multi-way crossovers stay in lot 3.
+
 **[Request]** 3D-printed ports: when a straight port does not fit and needs an elbow, model the port in 3D (with its bends) and export an STL file ready to print. Optimise the design for the best frequency response given the driver and the box.
 
 **[Decision]** Done after lot 2 (DESIGN.md, section 10.7): flared printed ports routed inside the box (straight, one or two bends), STL export split to fit a common printer, and an optimiser for the deepest flat vented response that can be built.
@@ -306,5 +310,6 @@ There is no official public API covering drivers. Do not depend on a single sour
 | Interface | Light / dark theme switch; step number inverted when the step is complete |
 | Speaker size | Format chosen in the context step; box volume and size estimated for each driver in the picker (lot 2) |
 | Build proposals | From the usage and format, propose complete builds (driver + passive radiators or port); searching a known driver stays possible (lot 2) |
+| Filters | Digital EQ fitted to N bands, or passive network from standard parts; electronics in or out of the box |
 | Printed ports | Flared 3D-printed ports, folded inside the box, STL export; vented optimiser for the deepest flat response |
 | Open driver data | Boxdex (CC0) loaded by the browser as a remote source, not republished (DESIGN.md, section 11.3) |

@@ -42,6 +42,7 @@ import {
   type Dimensions,
   type RadiatorFace,
 } from '@boxwright/geometry';
+import { ELECTRONICS_VOLUME, designFilters, type FilterResult } from './filters.ts';
 import { effectiveTargets } from './targets.ts';
 import type { LoadChoice, Project } from './types.ts';
 
@@ -154,6 +155,10 @@ export interface ProjectResult {
   /** Printed ports: tube geometry and one route per port. */
   portGeometry?: PortGeometry;
   portRoutes?: PortRoute[];
+  /** Filters applied to the selected design. */
+  filters?: FilterResult;
+  /** Volume taken by electronics inside the box, m³. */
+  electronicsVolume?: number;
 }
 
 /** Printed tube for a vented design: flange 8 mm wide, 3 mm thick. */
@@ -202,7 +207,12 @@ export function computeProject(
   const density = project.enclosure.materialId
     ? densityOf(project.enclosure.materialId)
     : undefined;
+  const f = project.filters;
+  if (f?.electronics === 'inside') {
+    result.electronicsVolume = f.electronicsVolume ?? ELECTRONICS_VOLUME[f.mode];
+  }
   result.box = sizeBox(driver.driver, selected.load, {
+    ...(result.electronicsVolume ? { extraVolume: result.electronicsVolume } : {}),
     thickness: project.enclosure.thickness ?? 0.018,
     ratios: project.enclosure.ratios,
     locked: project.enclosure.locked,
@@ -274,6 +284,17 @@ export function computeProject(
     y: result.layout.driver.y,
     edgeRadius: project.enclosure.edgeRadius ?? 0,
   });
+  if (f) {
+    const filters = designFilters({
+      choice: f,
+      sim: driver.sim,
+      selected,
+      baffle: result.baffle,
+      ...(driver.pistonLimit ? { pistonLimit: driver.pistonLimit } : {}),
+      power: targets.power,
+    });
+    if (filters) result.filters = filters;
+  }
   return result;
 }
 
@@ -283,6 +304,8 @@ export interface BoxOptions {
   locked?: Partial<Dimensions>;
   face: RadiatorFace;
   density?: number;
+  /** Electronics or other parts inside the box, m³. */
+  extraVolume?: number;
 }
 
 /** Rectangular box for a driver and a load (mechanical data estimated if missing). */
@@ -312,6 +335,7 @@ export function sizeBox(driver: Driver, load: Load, opts: BoxOptions): BoxResult
       : {}),
     ratios: opts.ratios,
     locked: opts.locked ?? {},
+    ...(opts.extraVolume ? { extraVolume: opts.extraVolume } : {}),
     ...(opts.density ? { density: opts.density } : {}),
   });
 }

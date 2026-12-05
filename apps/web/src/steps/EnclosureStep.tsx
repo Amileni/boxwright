@@ -225,6 +225,7 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
               driver {litres(box.displaced.driver)}
               {box.displaced.port > 0 && `, port ${litres(box.displaced.port)}`}
               {box.displaced.radiator > 0 && `, radiator ${litres(box.displaced.radiator)}`}
+              {box.displaced.extra > 0 && `, electronics ${litres(box.displaced.extra)}`}
             </dd>
             <dt>Baffle step</dt>
             <dd>≈ {hz(box.baffleStep)}</dd>

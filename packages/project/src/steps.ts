@@ -2,7 +2,7 @@ import type { ProjectResult } from './compute.ts';
 import type { Project } from './types.ts';
 
 export type StepId =
-  'context' | 'drivers' | 'loading' | 'enclosure' | 'crossover' | 'room' | 'cutting' | 'export';
+  'context' | 'drivers' | 'loading' | 'enclosure' | 'filters' | 'room' | 'cutting' | 'export';
 
 export interface Step {
   id: StepId;
@@ -38,10 +38,10 @@ export const STEPS: readonly Step[] = [
     lot: 1,
   },
   {
-    id: 'crossover',
-    title: 'Crossover',
-    summary: 'Active or passive filters for 2 and 3-way designs.',
-    lot: 3,
+    id: 'filters',
+    title: 'Filters',
+    summary: 'Digital EQ or a passive network from standard parts; electronics in or out.',
+    lot: 2,
   },
   { id: 'room', title: 'Room', summary: 'Response in a room, several speakers, outdoor.', lot: 4 },
   { id: 'cutting', title: 'Cutting', summary: 'Optimised cutting plan from your sheets.', lot: 2 },
@@ -71,6 +71,8 @@ export function stepComplete(id: StepId, project: Project, result: ProjectResult
         !!result.box &&
         result.box.portFit !== 'too-long'
       );
+    case 'filters':
+      return project.filters !== undefined && !!result.selected;
     case 'cutting':
     case 'export':
       // Settings confirmed (or edited) on a complete enclosure.

@@ -78,6 +78,22 @@ export const projectSchema = z.object({
       trim: z.number().min(0).optional(),
     })
     .optional(),
+  filters: z
+    .object({
+      mode: z.enum(['none', 'digital', 'passive']),
+      electronics: z.enum(['outside', 'inside']),
+      electronicsVolume: z.number().positive().optional(),
+      placement: z.enum(['free', 'wall']).optional(),
+      bands: z.number().int().min(1).max(31).optional(),
+      maxBoost: z.number().min(0).max(24).optional(),
+      targetF3: z.number().positive().optional(),
+      highPass: z.boolean().optional(),
+      sampleRate: z.number().positive().optional(),
+      baffleCompensation: z.boolean().optional(),
+      zobel: z.boolean().optional(),
+      coil: z.enum(['air', 'iron']).optional(),
+    })
+    .optional(),
 });
 
 export type ProjectParseResult = { ok: true; project: Project } | { ok: false; errors: string[] };

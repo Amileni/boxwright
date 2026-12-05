@@ -399,6 +399,18 @@ Bend radius on the centreline: one outer diameter of the tube. Every route is sa
 
 **Optimiser** (`optimiseVentedTuning`, `optimisePort`). A grid of net volumes (up to the format limit) and tunings (0.45 to 1.8 × Fs) is simulated with the full model; designs with a bass bump above 0.5 dB are rejected and the rest ranked by F3, then by volume. The best ones are sized and checked with the whole project calculation (air speed, length, route) until one can be built. With the RS150-8 in a bookshelf format: 20 L tuned to 41 Hz, F3 44 Hz, against 11.4 L and 56 Hz for the rule-of-thumb alignment.
 
+### 10.8 Filters for one driver
+
+A "Filters" step (between Enclosure and Cutting) shapes the response of the chosen design. The wanted shape is flat, minus the part of the baffle step left on purpose for the placement (near a wall: half compensated, the wall gives the rest back; free-standing: fully compensated), with a Butterworth roll-off at the target F3 (order 2 sealed, 4 vented or radiator). Filters work only up to the piston limit: above it the T/S model knows nothing and the filters are held flat (treble correction needs FRD measurements, lot 3).
+
+**Digital** (`fitEq`, `packages/engine/src/filters.ts`). RBJ biquads, evaluated as the DSP runs them at its sample rate. A fixed 2nd-order high-pass (vented and radiator boxes: 0.8 × Fb at most) is part of the target, so the EQ never undoes it; it does not count in the adjustable bands. Each band is placed where the error is largest (peak, low shelf or high shelf), then all bands are refined together by coordinate descent, with a penalty above the largest boost and a flatness constraint from the piston limit to 20 kHz. Values are rounded to what DSP tools accept (1 Hz, 0.1 dB, 0.01 Q); the preamp is the opposite of the highest EQ gain. Output: a table, the biquad coefficients, and an Equalizer APO / REW text file. Below the natural F3 the EQ acts only if a lower target F3 is asked; the excursion at full power is then checked against Xmax.
+
+**Analog** (`designBsc`, `designZobel`). A coil in parallel with a resistor, in series with the driver (baffle step), and a Zobel across the driver (1.25 × Re, Le / R²). Only stock values are tried: E12 resistors 1–47 Ω, stock coils 0.1–10 mH (18 AWG, typical DC resistance 0.6 Ω × √mH air core, half for iron core), film capacitors. Every coil/resistor pair is simulated with the driver's complex impedance; the flattest wins, with a small cost per dB lost and per mH of coil. A network that improves the spread by less than 0.25 dB is not proposed. The resistor rating is half the worst-case dissipation at full amplifier power.
+
+**Electronics.** Outside the box, or inside: the board volume (0.4 L DSP amplifier, 0.15 L network by default, editable) is added to the gross volume so the net volume is kept. Guidance covers the sealed back plate, connections kept outside (power, input, DSP programming port) and network placement.
+
+**Port output.** The port (or radiator) is summed in the simulated response, so the filters correct cone + port together. Its pipe resonance is outside the lumped model: damping, not EQ.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

@@ -74,6 +74,33 @@ export interface EnclosureChoice {
   driverOffset?: { x: number; y: number };
 }
 
+/** Filters for the driver (DESIGN.md, section 10.8). */
+export interface FilterChoice {
+  mode: 'none' | 'digital' | 'passive';
+  /** Amplifier, DSP or network inside the box (takes volume) or outside. */
+  electronics: 'outside' | 'inside';
+  /** Volume of the electronics inside the box, m³; default per mode. */
+  electronicsVolume?: number;
+  /** Free-standing (full baffle step compensation) or near a wall (half). Default wall. */
+  placement?: 'free' | 'wall';
+  /** Digital: adjustable bands of the DSP. Default 5. */
+  bands?: number;
+  /** Digital: largest boost, dB. Default 6. */
+  maxBoost?: number;
+  /** Digital: wanted F3, Hz; default the natural one. */
+  targetF3?: number;
+  /** Digital: high-pass below the bass. Default on for vented and radiator boxes. */
+  highPass?: boolean;
+  /** Digital: DSP sample rate for the coefficients, Hz. Default 48 kHz. */
+  sampleRate?: number;
+  /** Passive: baffle step network. Default on. */
+  baffleCompensation?: boolean;
+  /** Passive: impedance compensation across the driver. Default on. */
+  zobel?: boolean;
+  /** Passive: coil core. Default air. */
+  coil?: 'air' | 'iron';
+}
+
 export type CutMethod = 'saw' | 'table' | 'store';
 
 /** Cutting settings (DESIGN.md, section 9). */
@@ -101,4 +128,5 @@ export interface Project {
   load: LoadChoice;
   enclosure: EnclosureChoice;
   build?: BuildChoice;
+  filters?: FilterChoice;
 }

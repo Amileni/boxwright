@@ -49,9 +49,17 @@ describe('dependency graph', () => {
     ]);
   });
 
-  it('the material changes the geometry, the baffle response and the cut plan', () => {
+  it('the material changes the geometry, the baffle response, the filters and the cut plan', () => {
+    // Filters follow the baffle step, so they reach the impedance and excursion.
     expect(affectedOutputs('enclosure').sort()).toEqual(
-      ['chart-response', 'cut-plan', 'dimensions', 'view-3d'].sort(),
+      [
+        'chart-response',
+        'chart-impedance',
+        'chart-excursion',
+        'cut-plan',
+        'dimensions',
+        'view-3d',
+      ].sort(),
     );
   });
 });

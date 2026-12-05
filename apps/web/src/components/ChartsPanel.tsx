@@ -62,17 +62,42 @@ export function ChartsPanel({ result, theme, compare }: Props) {
   const [tab, setTab] = useState<Tab>('response');
   const sim = result.driver?.sim;
   const selected = result.selected;
+
+  // With filters, the selected design is shown through them (not while comparing loadings).
+  const filters = compare ? undefined : result.filters;
+  const filtered = useMemo<Candidate | undefined>(() => {
+    if (!selected || !filters) return selected;
+    const r = selected.response;
+    return {
+      ...selected,
+      response: {
+        ...r,
+        spl: r.spl.map((v, i) => v + filters.gain[i]!),
+        excursion: r.excursion.map((x, i) => x * filters.ratio[i]!),
+        ...(r.portVelocity
+          ? { portVelocity: r.portVelocity.map((x, i) => x * filters.ratio[i]!) }
+          : {}),
+        ...(r.radiatorExcursion
+          ? { radiatorExcursion: r.radiatorExcursion.map((x, i) => x * filters.ratio[i]!) }
+          : {}),
+        ...(filters.impedance
+          ? { impedance: filters.impedance, impedancePhase: filters.impedancePhase! }
+          : {}),
+      },
+    };
+  }, [selected, filters]);
+
   const previous = usePrevious<Candidate>(
-    selected,
-    selected ? selected.response.spl.map((x) => x.toFixed(2)).join() : '',
-    `${result.driver?.driver.id}|${selected?.kind}`,
+    filtered,
+    filtered ? filtered.response.spl.map((x) => x.toFixed(2)).join() : '',
+    `${result.driver?.driver.id}|${selected?.kind}|${filters?.mode}`,
   );
 
   const shown = useMemo<Candidate[]>(() => {
-    if (!result.recommendation || !selected) return [];
-    if (!compare) return [selected];
+    if (!result.recommendation || !selected || !filtered) return [];
+    if (!compare) return [filtered];
     return result.recommendation.candidates.map((c) => (c.kind === selected.kind ? selected : c));
-  }, [result.recommendation, selected, compare]);
+  }, [result.recommendation, selected, filtered, compare]);
 
   if (!sim || !selected) {
     return (
@@ -94,7 +119,10 @@ export function ChartsPanel({ result, theme, compare }: Props) {
       if (!values) continue;
       const isSel = c.kind === selected.kind;
       out.push({
-        label: LOAD_LABELS[c.kind] + (isSel && compare ? ' (selected)' : ''),
+        label:
+          LOAD_LABELS[c.kind] +
+          (isSel && compare ? ' (selected)' : '') +
+          (isSel && filters ? `, ${filters.mode === 'digital' ? 'DSP' : 'network'}` : ''),
         values,
         color: COLORS[c.kind],
         faded: !isSel,
@@ -103,7 +131,21 @@ export function ChartsPanel({ result, theme, compare }: Props) {
         ...(isSel ? {} : { dash: [4, 3] }),
       });
     }
-    if (previous && previous.kind === selected.kind && previous !== selected) {
+    if (filters && selected !== filtered) {
+      const values = pick(selected);
+      if (values) {
+        out.push({
+          label: 'Without filters',
+          values,
+          color: COLORS[selected.kind],
+          faded: true,
+          alpha: 0.6,
+          width: 1.25,
+          dash: [2, 3],
+        });
+      }
+    }
+    if (previous && previous.kind === selected.kind && previous !== filtered) {
       const values = pick(previous);
       if (values && values.length === freq.length) {
         out.push({

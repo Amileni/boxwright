@@ -153,6 +153,36 @@ export async function reportPdf(
       `Driver centre: ${mm(result.layout.driver.x)} mm from the left, ${mm(result.layout.driver.y)} mm from the top`,
     );
   }
+  const filters = result.filters;
+  if (filters?.digital) {
+    const f = filters.digital;
+    y -= 8;
+    line(`DSP filters (${f.sampleRate / 1000} kHz)`, 13, bold);
+    line(`Preamp ${f.preamp.toFixed(1)} dB`, 10);
+    for (const b of f.highPass ? [f.highPass, ...f.bands] : f.bands) {
+      line(
+        `${b.type}: ${b.freq} Hz${b.type === 'highPass' || b.type === 'lowPass' ? '' : `, ${b.gain.toFixed(1)} dB`}, Q ${b.q.toFixed(2)}`,
+        10,
+      );
+    }
+  } else if (filters?.passive) {
+    y -= 8;
+    line('Passive network (per speaker)', 13, bold);
+    const unit = { inductor: [1e3, 'mH'], resistor: [1, 'ohm'], capacitor: [1e6, 'uF'] } as const;
+    for (const part of filters.passive.parts) {
+      const [k, u] = unit[part.kind];
+      line(`${part.ref}: ${Number((part.value * k).toPrecision(3))} ${u}, ${part.spec}`, 10);
+    }
+    if (!filters.passive.parts.length) line('No part needed.', 10);
+  }
+  if (project.filters && project.filters.mode !== 'none') {
+    line(
+      project.filters.electronics === 'inside'
+        ? `Electronics inside the box (${((result.electronicsVolume ?? 0) * 1000).toFixed(2)} L included in the dimensions)`
+        : 'Electronics outside the box',
+      10,
+    );
+  }
   y -= 8;
   line(
     `Cut list (${project.build?.speakers ?? 2} speakers, kerf ${mm(cut.options.kerf)} mm)`,

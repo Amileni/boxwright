@@ -1157,3 +1157,23 @@ details > summary {
   border: 1px solid var(--border);
   z-index: 2;
 }
+
+/* Filters step */
+.schematic {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin: 8px 0;
+  color: var(--text);
+}
+
+.params.mono td {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+}
+
+details .params {
+  display: block;
+  overflow-x: auto;
+}

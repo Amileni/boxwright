@@ -3,7 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { parseDriver, type Driver } from '@boxwright/drivers';
 import { isWatertight, portMesh } from '@boxwright/geometry';
 import {
+  STANDARD_CAPACITORS,
+  STANDARD_INDUCTORS,
+  STANDARD_RESISTORS,
+  eqText,
+} from '@boxwright/engine';
+import {
+  ELECTRONICS_VOLUME,
   FORMATS,
+  type FilterChoice,
   contextTargets,
   estimateSize,
   formatOf,
@@ -214,5 +222,72 @@ describe('printed ports and optimisation', () => {
     const applied = computeProject({ ...p, load: opt.best.load });
     expect(applied.box?.portFit).not.toBe('too-long');
     expect(applied.selected!.f3!).toBeLessThanOrEqual(auto.selected!.f3! * 1.02);
+  });
+});
+
+describe('filters', () => {
+  function speaker(model: string, filters: FilterChoice) {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'bookshelf',
+    };
+    p.driver = byModel(model);
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.filters = filters;
+    return p;
+  }
+
+  it('fits a digital EQ with the asked number of bands, flatter than before', () => {
+    for (const bands of [1, 3, 6]) {
+      const r = computeProject(
+        speaker('RS150-8', { mode: 'digital', electronics: 'outside', bands }),
+      );
+      const f = r.filters!;
+      expect(f.digital!.bands.length).toBeLessThanOrEqual(bands);
+      expect(f.digital!.highPass?.type).toBe('highPass');
+      expect(f.errorAfter).toBeLessThan(f.errorBefore);
+      expect(f.digital!.preamp).toBeLessThanOrEqual(0);
+      expect(f.digital!.coefficients).toHaveLength(f.digital!.bands.length + 1);
+      // DSP-ready values.
+      for (const b of f.digital!.bands) {
+        expect(Number.isInteger(b.freq)).toBe(true);
+        expect(b.gain).toBeLessThanOrEqual(6);
+      }
+    }
+  });
+
+  it('designs a passive baffle step network from standard parts only', () => {
+    const r = computeProject(
+      speaker('PC83-4', { mode: 'passive', electronics: 'outside', placement: 'free' }),
+    );
+    const f = r.filters!;
+    const bsc = f.passive!.network.bsc!;
+    expect(STANDARD_INDUCTORS).toContain(bsc.l);
+    expect(STANDARD_RESISTORS).toContain(bsc.r);
+    expect(STANDARD_CAPACITORS).toContain(f.passive!.network.zobel!.c);
+    expect(f.errorAfter).toBeLessThan(f.errorBefore);
+    expect(f.passive!.loss).toBeGreaterThan(1);
+    expect(f.impedance!.every((z) => z > 0)).toBe(true);
+  });
+
+  it('keeps the net volume when the electronics go inside', () => {
+    const out = computeProject(speaker('RS150-8', { mode: 'digital', electronics: 'outside' }));
+    const inside = computeProject(speaker('RS150-8', { mode: 'digital', electronics: 'inside' }));
+    expect(inside.box!.netVolume).toBeCloseTo(out.box!.netVolume, 6);
+    expect(inside.box!.grossVolume - out.box!.grossVolume).toBeCloseTo(
+      ELECTRONICS_VOLUME.digital,
+      6,
+    );
+  });
+
+  it('exports the filters as Equalizer APO text', () => {
+    const r = computeProject(speaker('RS150-8', { mode: 'digital', electronics: 'outside' }));
+    const d = r.filters!.digital!;
+    const text = eqText([d.highPass!, ...d.bands], d.preamp);
+    expect(text).toMatch(/^Preamp: -?\d+\.\d dB\nFilter 1: ON HPQ Fc \d+ Hz Q 0\.71\n/);
   });
 });

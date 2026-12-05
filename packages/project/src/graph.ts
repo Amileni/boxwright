@@ -12,8 +12,10 @@ export const GRAPH = {
   response: ['load', 'driver'],
   maxSpl: ['response', 'targets'],
   enclosure: [],
-  geometry: ['boxVolume', 'driver', 'enclosure', 'load'],
+  electronics: [],
+  geometry: ['boxVolume', 'driver', 'enclosure', 'load', 'electronics'],
   baffle: ['geometry', 'response'],
+  filters: ['baffle', 'response'],
   build: [],
   cutting: ['geometry', 'build'],
 } as const satisfies Record<string, readonly string[]>;
@@ -38,9 +40,9 @@ export function downstream(node: GraphNode): Set<GraphNode> {
 
 /** Outputs shown to the user, and the node that produces each. */
 export const OUTPUTS = {
-  'chart-response': 'baffle',
-  'chart-impedance': 'response',
-  'chart-excursion': 'response',
+  'chart-response': 'filters',
+  'chart-impedance': 'filters',
+  'chart-excursion': 'filters',
   'chart-vent': 'response',
   'chart-maxspl': 'maxSpl',
   'chart-delay': 'response',

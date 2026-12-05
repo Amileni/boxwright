@@ -14,6 +14,7 @@ import { EnclosureStep } from './steps/EnclosureStep.tsx';
 import { LoadingStep } from './steps/LoadingStep.tsx';
 import { CuttingStep } from './steps/CuttingStep.tsx';
 import { ExportStep } from './steps/ExportStep.tsx';
+import { FiltersStep } from './steps/FiltersStep.tsx';
 import { Output } from './components/influence.tsx';
 
 // three.js is loaded only when the 3D view is shown.
@@ -26,7 +27,8 @@ const NEXT: Partial<Record<StepId, StepId>> = {
   context: 'drivers',
   drivers: 'loading',
   loading: 'enclosure',
-  enclosure: 'cutting',
+  enclosure: 'filters',
+  filters: 'cutting',
   cutting: 'export',
 };
 
@@ -53,6 +55,9 @@ export function App() {
       break;
     case 'enclosure':
       body = <EnclosureStep result={result} />;
+      break;
+    case 'filters':
+      body = <FiltersStep result={result} />;
       break;
     case 'cutting':
       body = <CuttingStep result={result} />;

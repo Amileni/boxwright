@@ -14,6 +14,8 @@ const NODE_LABELS: Record<GraphNode, string> = {
   enclosure: 'enclosure',
   geometry: 'dimensions',
   baffle: 'baffle response',
+  electronics: 'electronics',
+  filters: 'filters',
   build: 'cutting settings',
   cutting: 'cutting plan',
 };
