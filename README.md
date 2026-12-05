@@ -9,7 +9,7 @@ Pick a driver, describe how you will use the speaker, and Boxwright:
 3. plots the expected response, on its own and in a room;
 4. produces an optimised cutting plan from the sheets you have.
 
-> **Status: lot 1 (MVP).** Pick a driver, compare sealed / vented / passive-radiator designs, size a rectangular box. 3D view and cutting plans come in lot 2. See the [delivery plan](docs/DESIGN.md#12-delivery-plan).
+> **Status: lot 2.** Choose a format, get build proposals or pick a driver with its box size shown upfront, compare sealed / vented / passive-radiator designs, see the speaker in 3D, get a cutting plan and export it (PDF, CSV, SVG). Multi-way and crossovers come in lot 3. See the [delivery plan](docs/DESIGN.md#12-delivery-plan).
 
 ## Documentation
 
@@ -37,7 +37,9 @@ npm run build      # static site in apps/web/dist
 | `packages/drivers` | Driver data model, checks, importers, Boxdex remote source |
 | `packages/engine`  | Acoustic simulation, alignments, recommendation            |
 | `packages/geometry`| Enclosure sizing and placement checks                      |
-| `packages/project` | Project model, targets, dependency graph, step completion  |
+| `packages/cutting` | Guillotine cutting optimisation, cut order, max speakers    |
+| `packages/project` | Project model, formats, size estimates, build proposals, cutting plan |
+| `scripts/`         | Curated driver data (source values) and example curves      |
 | `validation/`      | How the engine is validated                                |
 | `data/`            | Published driver data, materials catalogue, import samples |
 | `docs/`            | Specification and design                                   |

@@ -4,7 +4,7 @@
     "tsBuildInfoFile": "../../node_modules/.cache/tsc/web.tsbuildinfo",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "outDir": "../../node_modules/.cache/tsc/web"
   },
   "include": ["src"],

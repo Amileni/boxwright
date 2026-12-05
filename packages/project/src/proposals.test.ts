@@ -9,6 +9,7 @@ import {
   proposeBuilds,
   stepComplete,
   computeProject,
+  planCutting,
   newProject,
   type FormatId,
 } from './index.ts';
@@ -114,5 +115,61 @@ describe('build proposals', () => {
     const r = computeProject(p);
     expect(r.selected?.load.vb).toBeCloseTo(best.candidate.load.vb, 9);
     expect(stepComplete('loading', p, r)).toBe(true);
+  });
+});
+
+describe('cutting plan', () => {
+  const mdf = {
+    grain: false,
+    sheets: [
+      [2440, 1220],
+      [2500, 1250],
+      [2800, 2070],
+      [1220, 610],
+      [1200, 600],
+    ] as [number, number][],
+  };
+
+  function smallProject() {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'portable',
+    };
+    p.driver = byModel('RS100-8');
+    p.load = { kind: 'sealed', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.012 };
+    return p;
+  }
+
+  it('uses a small retail sheet for a small speaker', () => {
+    const r = computeProject(smallProject());
+    const cut = planCutting(r.panels!, { method: 'saw', speakers: 2, sheets: [] }, mdf);
+    expect(cut.plan.unplaced).toEqual([]);
+    expect(cut.sheets[0]!.length * cut.sheets[0]!.width).toBeLessThan(0.8);
+    expect(cut.plan.waste).toBeLessThan(0.75);
+  });
+
+  it('counts how many speakers a given stock allows', () => {
+    const r = computeProject(smallProject());
+    const cut = planCutting(
+      r.panels!,
+      { method: 'table', speakers: 2, sheets: [{ length: 1.22, width: 0.61, quantity: 1 }] },
+      mdf,
+    );
+    expect(cut.maxSpeakers).toBeGreaterThanOrEqual(2);
+    expect(cut.parts.reduce((s, p) => s + p.quantity, 0)).toBe(12);
+  });
+
+  it('keeps the grain with plywood', () => {
+    const r = computeProject(smallProject());
+    const cut = planCutting(
+      r.panels!,
+      { method: 'saw', speakers: 1, sheets: [] },
+      { ...mdf, grain: true },
+    );
+    expect(cut.parts.every((p) => !p.canRotate)).toBe(true);
   });
 });

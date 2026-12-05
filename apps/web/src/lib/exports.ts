@@ -121,6 +121,9 @@ export async function reportPdf(
     if (sel.load.kind === 'vented') {
       const p = sel.load.port;
       line(`Port: ${p.count} x diameter ${mm(p.diameter)} mm, length ${mm(p.length)} mm`);
+      if (result.box?.portFit === 'needs-bend')
+        line('The port is longer than the box depth: use an elbow.', 10);
+      if (result.box?.portFit === 'too-long') line('! The port does not fit in the box.', 10);
     }
     if (sel.load.kind === 'passive-radiator') {
       const r = sel.load.radiator;

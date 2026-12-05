@@ -91,21 +91,40 @@ export function planCutting(
   const parts = perSpeaker.map((p) => ({ ...p, quantity: p.quantity * build.speakers }));
 
   let sheets: Sheet[];
+  let plan: CutPlan;
   if (build.sheets.length) {
     sheets = build.sheets.map((s, i) => ({
       id: `s${i}`,
       label: `${Math.round(s.length * 1000)} × ${Math.round(s.width * 1000)} mm`,
       ...s,
     }));
+    plan = pack(sheets, parts, options);
   } else {
-    const [l, w] = material?.sheets[0] ?? [2440, 1220];
-    // Enough sheets for the plan; the count used is reported.
-    sheets = [
-      { id: 's0', label: `${l} × ${w} mm`, length: l / 1000, width: w / 1000, quantity: 20 },
-    ];
+    // No stock entered: try each retail format of the material and keep the one
+    // that uses the least sheet area (a small speaker does not need a full panel).
+    const formats = material?.sheets.length ? material.sheets : [[2440, 1220] as [number, number]];
+    let best: { sheets: Sheet[]; plan: CutPlan; area: number } | undefined;
+    for (const [l, w] of formats) {
+      const candidate: Sheet[] = [
+        { id: 's0', label: `${l} × ${w} mm`, length: l / 1000, width: w / 1000, quantity: 50 },
+      ];
+      const p = pack(candidate, parts, options);
+      if (p.unplaced.length) continue;
+      const area = p.layouts.length * (l / 1000) * (w / 1000);
+      if (!best || area < best.area) best = { sheets: candidate, plan: p, area };
+    }
+    if (best) {
+      sheets = best.sheets;
+      plan = best.plan;
+    } else {
+      const [l, w] = formats[0]!;
+      sheets = [
+        { id: 's0', label: `${l} × ${w} mm`, length: l / 1000, width: w / 1000, quantity: 50 },
+      ];
+      plan = pack(sheets, parts, options);
+    }
   }
 
-  const plan = pack(sheets, parts, options);
   const warnings: string[] = [];
   if (plan.unplaced.length) {
     warnings.push(

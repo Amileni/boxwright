@@ -456,6 +456,18 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 
 ---
 
+### 12.1 Lot 2 as delivered
+
+Done as planned, with these notes:
+
+- **Curated bank**: 18 drivers and 11 passive radiators transcribed from manufacturer pages (`scripts/curated-drivers.mjs`). Not included for lack of readable official data: SEAS CA18RNX, Tang Band W3-881SJ, Faital Pro 6FE100. SB Acoustics mounting dimensions are only in drawings: estimated until confirmed. No radiator publishes a maximum added mass: proposals allow up to twice the radiator mass.
+- **Size estimate**: the volume range goes from the smallest acceptable box (sealed, Qtc 1.0) to the largest recommended alignment; the fit also checks the driver size class (a 15″ cone never "fits" a portable box).
+- **Proposals and cutting** run on the main thread: about 20–60 ms per format, a Web Worker is not needed yet.
+- **Baffle model**: edge secondary sources; it steps lower than 115 / width on tall baffles because it uses the whole outline.
+- **3D view**: dimensions are shown as an overlay line rather than labels in the scene (drei `Html` labels conflicted with React 19).
+- **Cutting**: without entered stock, every retail format of the material is tried and the one using the least sheet area is kept. Panels of the same size are grouped in the cut list (front and back differ only by their holes, listed in the PDF).
+- **Steps 7 and 8** turn complete once cutting settings are chosen on a complete enclosure.
+
 ## 13. Risks
 
 | Risk | Mitigation |
