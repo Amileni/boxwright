@@ -448,6 +448,16 @@ The values are fitted to the **acoustic** target of the way: its level times the
 
 Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the speaker; coils with their typical resistance), the polarity to wire, the impedance the amplifier sees (sum of the branches, with a warning under 3.2 Ω), a text parts list and the PDF. With RS150-8 + SB26STAC-C000-4 (models, no FRD) the 12 dB/oct sum stays within ±2 dB from 150 Hz to 15 kHz.
 
+### 10.11.1 Fewer, cheaper parts
+
+**Goal.** *Precision* (default) fits as closely as stock parts allow; *Cost* trades a little accuracy for fewer, cheaper parts. Both rank designs by fit + weight × price, with typical retail prices (10 W cement resistor about 1 €, film capacitor 0.8 € + 0.15 €/µF, 18 AWG coil 3 € + 3.5 €/mH on air or 1.2 €/mH on iron): 0.01 dB per € in precision, only to choose between equally good designs (a 10 mH coil doing a resistor's work never wins), 0.08 dB per € in cost.
+
+**Cost goal.** E6 values only (the ones every shop has), coils of 1 mH and more on an iron core, and the electrical order may be one lower than the target on each side (the driver's own roll-off doing the rest).
+
+**Pruning, both goals.** After the fit, every part is tried out (a series part shorted, a shunt part left out); it goes when the fit worsens by 0.15 dB at most (precision), or when the trade-off improves without losing more than 1 dB (cost). The final pass over the whole speaker uses the same values and weights.
+
+**Drawing.** One schematic for the whole speaker: the amplifier's + and − on the left, each way a branch in parallel, parts with their usual symbols (resistor zigzag, coil loops, capacitor plates; a coil ∥ resistor cell as two branches), each driver with its polarity. One parts list numbered across the speaker, with price per part and the total. On the PC83-4 + DC28F-8 build (LR2 at 3 kHz): precision 10 parts, about 27 €, 0.54 dB RMS from the expected curve; cost 9 parts, about 18 €, 0.58 dB.
+
 ### 10.12 Separating the drivers
 
 **What needs a chamber.** A driver with an **open back** (a cone basket, a ribbon) facing the woofer's box is pushed by the woofer's pressure: modulation, distortion, and a response the model does not predict. A **closed back** carries its own chamber. The driver record has `back: 'closed' | 'open'`; unknown, tweeters are assumed closed (most domes; a note says so) and cones open. Two woofers playing the same bass share the box.

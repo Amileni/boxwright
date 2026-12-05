@@ -121,6 +121,7 @@ export const projectSchema = z.object({
       distance: z.number().positive().optional(),
       coil: z.enum(['air', 'iron']).optional(),
       zobel: z.boolean().optional(),
+      goal: z.enum(['precision', 'cost']).optional(),
       baffleStep: z.boolean().optional(),
       baffleEq: z.boolean().optional(),
     })

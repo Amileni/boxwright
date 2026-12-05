@@ -1290,3 +1290,8 @@ details .params {
 .suggestion:hover {
   border-color: var(--accent);
 }
+
+.crossover-schematic {
+  max-width: 100%;
+  overflow: visible;
+}

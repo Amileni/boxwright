@@ -150,6 +150,8 @@ export interface CrossoverChoice {
   distance?: number;
   /** Passive: coil core. Default air. */
   coil?: 'air' | 'iron';
+  /** Passive: closest fit, or fewer and cheaper parts for a little accuracy. Default precision. */
+  goal?: 'precision' | 'cost';
   /** Passive: Zobel across the woofer. Default on. */
   zobel?: boolean;
   /** Active: EQ the woofer's baffle step in the DSP. Default on. */

@@ -18,6 +18,12 @@ import {
   filterAt,
   mul,
   coilResistance,
+  coilCoreFor,
+  partCost,
+  ladderCost,
+  CHEAP_STOCK,
+  costWeight,
+  type CrossoverGoal,
   STOCK,
   baffleCorrection,
   meanOver,
@@ -75,6 +81,8 @@ export interface WayResult {
   network?: Ladder;
   /** Fit of the acoustic slope, RMS dB. */
   networkError?: number;
+  /** Indicative price of its parts, €. */
+  networkCost?: number;
   transfer?: Complex[];
   /** Impedance the amplifier sees for this way, Ω. */
   inputImpedance?: number[];
@@ -415,6 +423,7 @@ function system(input: SystemInput): SystemResult | undefined {
     }
   }
   const passive = choice.mode === 'passive';
+  const goal: CrossoverGoal = choice.goal ?? 'precision';
   // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
   const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
   const points: CrossoverFilter[] = defaults.map((d, i) => {
@@ -567,6 +576,7 @@ function system(input: SystemInput): SystemResult | undefined {
         ...(zobel ? { zobel } : {}),
         ...(i === 0 && choice.baffleStep !== false ? { baffleStep: true } : {}),
         bandLow: f3,
+        goal,
       });
       full[i] = {
         ...w,
@@ -574,6 +584,7 @@ function system(input: SystemInput): SystemResult | undefined {
         delay: 0,
         network: way.ladder,
         networkError: way.error,
+        networkCost: way.cost,
         transfer: way.h,
         inputImpedance: way.zin.map((z) => abs(z)),
       };
@@ -605,23 +616,29 @@ function system(input: SystemInput): SystemResult | undefined {
       full[i]!.inverted = true;
       if (flatness() >= before) full[i]!.inverted = false;
     }
-    let score = flatness();
+    // Cost goal: the price counts too, in the cheap value series.
+    const stock = goal === 'cost' ? CHEAP_STOCK : STOCK;
+    const total = () =>
+      flatness() + costWeight(goal) * full.reduce((s, w) => s + ladderCost(w.network!), 0);
+    let score = total();
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
       full.forEach((w, k) => {
         for (const e of w.network!.elements) {
           if (e.role === 'zobel') continue;
           for (const p of e.parts) {
-            const list = STOCK[p.kind];
+            const list = stock[p.kind];
             const at = list.indexOf(p.value);
             for (const j of [at - 1, at + 1]) {
               if (at < 0 || j < 0 || j >= list.length) continue;
               const old = p.value;
+              const oldCore = p.core;
               p.value = list[j]!;
+              if (p.kind === 'L') p.core = coilCoreFor(goal, p.value, w.network!.core);
               const r = ladderResponse(w.network!, freq, loads[k]!);
               const prev = w.transfer;
               w.transfer = r.h;
-              const sc = flatness();
+              const sc = total();
               const zOk =
                 lowest(r.zin) >= floors[k]! || lowest(r.zin) >= Math.min(...w.inputImpedance!);
               if (zOk && sc < score - 1e-4) {
@@ -630,6 +647,8 @@ function system(input: SystemInput): SystemResult | undefined {
                 w.inputImpedance = r.zin.map((z) => abs(z));
               } else {
                 p.value = old;
+                if (oldCore) p.core = oldCore;
+                else delete p.core;
                 w.transfer = prev!;
               }
             }
@@ -728,6 +747,8 @@ export interface CrossoverPart {
   part: NetPart;
   role: ElementRole;
   spec: string;
+  /** Indicative price, €. */
+  price: number;
 }
 
 /** Parts list of a passive crossover, numbered from the woofer up (one speaker). */
@@ -735,10 +756,10 @@ export function crossoverParts(sys: SystemResult): CrossoverPart[] {
   const count: Record<string, number> = { L: 0, C: 0, R: 0 };
   const out: CrossoverPart[] = [];
   sys.ways.forEach((w, k) => {
-    const core = w.network?.core ?? 'air';
     for (const e of w.network?.elements ?? []) {
       for (const p of e.parts) {
         count[p.kind]!++;
+        const core = p.core ?? w.network?.core ?? 'air';
         let spec: string;
         if (p.kind === 'L') {
           spec = `${core === 'air' ? 'Air-core' : 'Iron-core'} coil, 18 AWG (about ${coilResistance(p.value, core).toFixed(2)} Ω DC)`;
@@ -750,7 +771,14 @@ export function crossoverParts(sys: SystemResult): CrossoverPart[] {
         } else {
           spec = e.role === 'pad' ? '10 W cement resistor (level)' : '10 W cement resistor';
         }
-        out.push({ ref: `${p.kind}${count[p.kind]}`, way: k, part: p, role: e.role, spec });
+        out.push({
+          ref: `${p.kind}${count[p.kind]}`,
+          way: k,
+          part: p,
+          role: e.role,
+          spec,
+          price: partCost(p, core),
+        });
       }
     }
   });

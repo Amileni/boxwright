@@ -22,7 +22,12 @@ export interface NetPart {
   kind: PartKind;
   /** H, F or Ω. */
   value: number;
+  /** Coils: core of this coil (default: the ladder's). */
+  core?: CoilCore;
 }
+
+/** Fit as closely as stock parts allow, or trade a little accuracy for fewer, cheaper parts. */
+export type CrossoverGoal = 'precision' | 'cost';
 
 export type ElementRole = 'filter' | 'pad' | 'zobel' | 'baffle';
 
@@ -43,8 +48,42 @@ export interface Ladder {
 function partZ(p: NetPart, w: number, core: CoilCore): Complex {
   if (p.kind === 'R') return c(p.value);
   if (p.kind === 'C') return c(0, -1 / (w * p.value));
-  return c(coilResistance(p.value, core), w * p.value);
+  return c(coilResistance(p.value, p.core ?? core), w * p.value);
 }
+
+/**
+ * Typical retail price of a part, € (indicative, to rank designs): 10 W cement
+ * resistor; film capacitor by µF; 18 AWG coil by mH, air core dearer than iron.
+ */
+export function partCost(p: NetPart, core: CoilCore = 'air'): number {
+  if (p.kind === 'R') return 1;
+  if (p.kind === 'C') return 0.8 + 0.15 * p.value * 1e6;
+  return (p.core ?? core) === 'iron' ? 3 + 1.2 * p.value * 1e3 : 3 + 3.5 * p.value * 1e3;
+}
+
+export const ladderCost = (l: Ladder): number =>
+  l.elements.reduce((s, e) => s + e.parts.reduce((a, p) => a + partCost(p, l.core), 0), 0);
+
+/** Values every shop has (E6), for the cost-optimised goal. */
+export const CHEAP_STOCK: Record<PartKind, number[]> = {
+  L: [0.1, 0.15, 0.22, 0.33, 0.47, 0.68, 1, 1.5, 2.2, 3.3, 4.7, 6.8].map((x) => x * 1e-3),
+  C: [0.47, 0.68, 1, 1.5, 2.2, 3.3, 4.7, 6.8, 10, 15, 22, 33, 47, 68, 100].map((x) => x * 1e-6),
+  R: [0.47, 0.68, 1, 1.5, 2.2, 3.3, 4.7, 6.8, 10, 15, 22, 33, 47],
+};
+
+/** Cost goal: coils of 1 mH and more on an iron core (cheaper, smaller, less resistance). */
+export const coilCoreFor = (goal: CrossoverGoal, value: number, core: CoilCore): CoilCore =>
+  goal === 'cost' && value >= 1e-3 ? 'iron' : core;
+
+/** dB of fit traded for one euro of parts in the cost goal. */
+export const COST_WEIGHT = 0.08;
+/**
+ * In the precision goal the price weighs a little, only to choose between
+ * equally good designs (a 10 mH coil doing the work of a resistor never wins).
+ */
+export const PRECISION_COST_WEIGHT = 0.01;
+export const costWeight = (goal: CrossoverGoal) =>
+  goal === 'cost' ? COST_WEIGHT : PRECISION_COST_WEIGHT;
 
 const elementZ = (e: NetElement, w: number, core: CoilCore) =>
   e.join === 'parallel'
@@ -101,12 +140,16 @@ export interface PassiveWayInput {
   targetShape?: number[];
   /** Allow an L-pad (not on a woofer: it would only waste power). Default true. */
   allowPad?: boolean;
+  /** Default precision. */
+  goal?: CrossoverGoal;
 }
 
 export interface PassiveWay {
   ladder: Ladder;
   /** Weighted RMS error to the target, dB, after snapping to stock parts. */
   error: number;
+  /** Indicative price of the parts, €. */
+  cost: number;
   h: Complex[];
   zin: Complex[];
 }
@@ -122,7 +165,14 @@ export function wayTarget(input: PassiveWayInput): number[] {
 }
 
 /** Ladder template for the way: high-pass, low-pass, L-pad, Zobel. */
-function template(input: PassiveWayInput, pad: boolean): NetElement[] {
+function template(
+  input: PassiveWayInput,
+  pad: boolean,
+  orders: { hp: number; lp: number } = {
+    hp: input.highPass?.order ?? 0,
+    lp: input.lowPass?.order ?? 0,
+  },
+): NetElement[] {
   const els: NetElement[] = [];
   if (input.baffleStep) {
     els.push({
@@ -135,8 +185,8 @@ function template(input: PassiveWayInput, pad: boolean): NetElement[] {
       role: 'baffle',
     });
   }
-  const hpOrder = input.highPass?.order ?? 0;
-  const lpOrder = input.lowPass?.order ?? 0;
+  const hpOrder = orders.hp;
+  const lpOrder = orders.lp;
   for (let k = 0; k < hpOrder; k++) {
     els.push({
       place: k % 2 === 0 ? 'series' : 'shunt',
@@ -180,8 +230,15 @@ function initialValues(
   scale: number,
 ) {
   const g = (k: number, n: number) => 2 * Math.sin(((2 * k - 1) * Math.PI) / (2 * n));
-  const hpN = input.highPass?.order ?? 0;
-  const lpN = input.lowPass?.order ?? 0;
+  // Orders as built (the template may be simpler than the target).
+  let hpN = 0;
+  for (const e of els) {
+    if (e.role !== 'filter') continue;
+    const k = e.parts[0]!.kind;
+    if ((e.place === 'series' && k === 'C') || (e.place === 'shunt' && k === 'L')) hpN++;
+    else break;
+  }
+  const lpN = els.filter((e) => e.role === 'filter').length - hpN;
   const wHp = 2 * Math.PI * (input.highPass?.freq ?? 1000);
   const wLp = 2 * Math.PI * (input.lowPass?.freq ?? 1000);
   const k = 10 ** (-Math.max(padDb, 0.5) / 20);
@@ -268,12 +325,33 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
   const iRef = freqs.findIndex((f) => f >= fRef);
   const r0 = Math.max(2, abs(input.load[Math.max(0, iRef)]!));
 
+  const goal = input.goal ?? 'precision';
+  const stock = goal === 'cost' ? CHEAP_STOCK : STOCK;
+  const cost = (els: NetElement[]) => ladderCost({ elements: els, core: input.core });
+  // What is minimised: the fit, plus the price in the cost goal.
+  const score = (els: NetElement[]) => error(els) + costWeight(goal) * cost(els);
+  const snap = (p: NetPart, value: number) => {
+    p.value = value;
+    if (p.kind === 'L') p.core = coilCoreFor(goal, value, input.core);
+  };
+
+  // Templates: the target's order; in the cost goal also one order less on each
+  // side (the driver's own roll-off may do the rest).
+  const hp0 = input.highPass?.order ?? 0;
+  const lp0 = input.lowPass?.order ?? 0;
+  const orders: { hp: number; lp: number }[] = [{ hp: hp0, lp: lp0 }];
+  if (goal === 'cost') {
+    if (hp0 > 1) orders.push({ hp: hp0 - 1, lp: lp0 });
+    if (lp0 > 1) orders.push({ hp: hp0, lp: lp0 - 1 });
+  }
   const candidates: NetElement[][] = [];
-  for (const pad of excess > 1 && input.allowPad !== false ? [true, false] : [false]) {
-    for (const scale of [1, 0.7, 1.4]) {
-      const els = template(input, pad);
-      initialValues(els, input, r0, excess, scale);
-      candidates.push(els);
+  for (const o of orders) {
+    for (const pad of excess > 1 && input.allowPad !== false ? [true, false] : [false]) {
+      for (const scale of goal === 'cost' ? [1, 0.7] : [1, 0.7, 1.4]) {
+        const els = template(input, pad, o);
+        initialValues(els, input, r0, excess, scale);
+        candidates.push(els);
+      }
     }
   }
 
@@ -298,38 +376,49 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
       if (!improved) step /= 2;
     }
     // Stock values, then the neighbours of each.
-    for (const p of tunable) p.value = nearestStandard(p.value, STOCK[p.kind]);
-    e = error(els);
+    for (const p of tunable) snap(p, nearestStandard(p.value, stock[p.kind]));
+    e = score(els);
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
       for (const p of tunable) {
-        const list = STOCK[p.kind];
+        const list = stock[p.kind];
         const at = list.indexOf(p.value);
         for (const j of [at - 1, at + 1]) {
           if (j < 0 || j >= list.length) continue;
           const old = p.value;
-          p.value = list[j]!;
-          const ne = error(els);
+          snap(p, list[j]!);
+          const ne = score(els);
           if (ne < e - 1e-6) {
             e = ne;
             changed = true;
-          } else p.value = old;
+          } else snap(p, old);
         }
       }
       if (!changed) break;
     }
     if (!best || e < best.e - 0.05) best = { els, e };
   }
-  // A cell that barely helps is two parts for nothing.
-  for (const role of ['baffle', 'pad'] as const) {
-    const without = best!.els.filter((e) => e.role !== role);
-    if (without.length === best!.els.length) continue;
-    const e = error(without);
-    if (e <= best!.e + 0.1) best = { els: without, e: Math.min(e, best!.e) };
+
+  // Parts that barely help go: a series part is shorted, a shunt part left out.
+  // Precision: when the fit worsens by 0.15 dB at most. Cost: whenever the
+  // trade-off improves, the fit never worsening by more than 1 dB.
+  const fit0 = error(best!.els);
+  for (;;) {
+    let pick: { els: NetElement[]; s: number } | undefined;
+    for (let k = 0; k < best!.els.length; k++) {
+      const without = best!.els.filter((_, i) => i !== k);
+      const fit = error(without);
+      const s = score(without);
+      const ok =
+        goal === 'cost' ? s <= best!.e + 1e-6 && fit <= fit0 + 1 : fit <= error(best!.els) + 0.15;
+      if (ok && (!pick || s < pick.s)) pick = { els: without, s };
+    }
+    if (!pick) break;
+    best = { els: pick.els, e: Math.min(pick.s, best!.e) };
   }
   const ladder: Ladder = { elements: best!.els, core: input.core };
   const full = ladderResponse(ladder, freqs, input.load);
-  return { ladder, error: best!.e, ...full };
+  return { ladder, error: error(best!.els), cost: ladderCost(ladder), ...full };
 }
 
 /** Parallel ways as the amplifier sees them, Ω (complex). */

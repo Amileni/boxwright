@@ -193,6 +193,10 @@ export async function reportPdf(
         line(`${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u}, ${p.spec}`, 9);
       }
     });
+    line(
+      `${parts.length} parts per speaker, about ${Math.round(parts.reduce((a, p) => a + p.price, 0))} EUR (typical retail)${project.crossover?.goal === 'cost' ? ', cost-optimised' : ''}`,
+      9,
+    );
     if (sys.minImpedance) {
       line(`Lowest impedance ${sys.minImpedance.value.toFixed(1)} ohm`, 9);
     }

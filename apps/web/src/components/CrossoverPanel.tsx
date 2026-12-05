@@ -4,13 +4,13 @@ import {
   crossoverParts,
   pairScore,
   type CrossoverChoice,
-  type CrossoverPart,
   type Project,
   type ProjectResult,
   type SystemResult,
 } from '@boxwright/project';
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
+import { CrossoverSchematic } from './CrossoverSchematic.tsx';
 import { fmt, hz } from '../lib/format.ts';
 import { useApp } from '../lib/store.ts';
 
@@ -20,6 +20,8 @@ const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
   `${FAMILY_LABELS[f.family]} ${f.order * 6} dB/oct at ${Math.round(f.freq)} Hz`;
 
 const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
+
+const euros = (x: number) => `${Math.round(x)} €`;
 
 const EQ_TYPES = {
   peak: 'peak',
@@ -43,6 +45,9 @@ export function crossoverText(project: Project, sys: SystemResult): string {
       }
       lines.push('');
     });
+    lines.push(
+      `${parts.length} parts per speaker, about ${Math.round(parts.reduce((a, p) => a + p.price, 0))} EUR (typical retail, for comparison only).`,
+    );
     return `${lines.join('\n')}\n`;
   }
   const lines = [`Boxwright - ${project.name} - active crossover`, ''];
@@ -159,6 +164,26 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             { value: 'off', label: 'Off' },
           ]}
           onChange={(v) => set((c) => void (c.baffleEq = v === 'on'))}
+        />
+      )}
+      {passive && (
+        <Choice<'precision' | 'cost'>
+          label="Optimise for"
+          node="filters"
+          value={choice.goal ?? 'precision'}
+          options={[
+            {
+              value: 'precision',
+              label: 'Precision',
+              detail: 'Closest to the target with stock parts',
+            },
+            {
+              value: 'cost',
+              label: 'Cost',
+              detail: 'Fewer, cheaper parts (E6 values, iron cores from 1 mH); a little less exact',
+            },
+          ]}
+          onChange={(v) => set((c) => void (c.goal = v))}
         />
       )}
       {passive && (
@@ -319,28 +344,53 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
               )}
             </div>
             {w.network && (
-              <>
-                <LadderSchematic way={i} sys={sys} parts={parts} />
-                <table className="params">
-                  <tbody>
-                    {parts
-                      .filter((p) => p.way === i)
-                      .map((p) => (
-                        <tr key={p.ref}>
-                          <th scope="row">{p.ref}</th>
-                          <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
-                          <td>{p.spec}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-                <p className="small muted">
-                  Acoustic slope within ± {w.networkError?.toFixed(1)} dB of the target.
-                </p>
-              </>
+              <p className="small muted">
+                {parts.filter((p) => p.way === i).length} parts, about{' '}
+                {euros(parts.filter((p) => p.way === i).reduce((a, p) => a + p.price, 0))}; acoustic
+                slope within ± {w.networkError?.toFixed(1)} dB of the target.
+              </p>
             )}
           </div>
         ))}
+        {passive && parts.length > 0 && (
+          <>
+            <h3>Schematic and parts (one speaker)</h3>
+            <CrossoverSchematic sys={sys} parts={parts} />
+            <table className="params">
+              <thead>
+                <tr>
+                  <th scope="col">Ref</th>
+                  <th scope="col">Value</th>
+                  <th scope="col">Part</th>
+                  <th scope="col">Way</th>
+                  <th scope="col">Price</th>
+                </tr>
+              </thead>
+              <tbody>
+                {parts.map((p) => (
+                  <tr key={p.ref}>
+                    <th scope="row">{p.ref}</th>
+                    <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
+                    <td>{p.spec}</td>
+                    <td>{sys.ways[p.way]!.label.split(':')[0]}</td>
+                    <td>{euros(p.price)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={4}>
+                    {parts.length} parts per speaker, about (pair: twice)
+                  </th>
+                  <td>{euros(parts.reduce((a, p) => a + p.price, 0))}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <p className="small muted">
+              Prices are typical retail figures to compare designs, not quotes.
+            </p>
+          </>
+        )}
         {sys.minImpedance && (
           <p className="small">
             Lowest impedance for the amplifier: {sys.minImpedance.value.toFixed(1)} Ω near{' '}
@@ -382,99 +432,5 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
         </p>
       </section>
     </>
-  );
-}
-
-/**
- * Ladder of one way: series parts on the top line, shunt parts down to the
- * return line, the driver at the end.
- */
-function LadderSchematic({
-  way,
-  sys,
-  parts,
-}: {
-  way: number;
-  sys: SystemResult;
-  parts: CrossoverPart[];
-}) {
-  const w = sys.ways[way]!;
-  const els = w.network!.elements;
-  const refOf = (p: object) => parts.find((x) => x.part === p)?.ref ?? '';
-  const step = 64;
-  const width = 40 + els.length * step + 70;
-  const top = 30;
-  const bottom = 120;
-  const items = els.map((e, k) => {
-    const x = 40 + k * step;
-    const label = e.parts
-      .map((p) => `${refOf(p)} ${fmt(p.value, PART_UNIT[p.kind], 2)}`)
-      .join(e.join === 'parallel' ? ' ∥ ' : ' + ');
-    if (e.place === 'series') {
-      return (
-        <g key={k}>
-          <path d={`M${x} ${top} H${x + 12} M${x + 52} ${top} H${x + step}`} />
-          {e.join === 'parallel' ? (
-            <>
-              <rect x={x + 12} y={top - 16} width={40} height={10} />
-              <rect x={x + 12} y={top + 6} width={40} height={10} />
-              <path d={`M${x + 12} ${top - 11} V${top + 11} M${x + 52} ${top - 11} V${top + 11}`} />
-            </>
-          ) : (
-            <rect x={x + 12} y={top - 6} width={40} height={12} />
-          )}
-          <text
-            x={x + 32}
-            y={top - 20}
-            fontSize="9"
-            textAnchor="middle"
-            fill="currentColor"
-            stroke="none"
-          >
-            {label}
-          </text>
-        </g>
-      );
-    }
-    return (
-      <g key={k}>
-        <path
-          d={`M${x} ${top} H${x + step} M${x + 32} ${top} V${top + 20} M${x + 32} ${bottom - 20} V${bottom}`}
-        />
-        <rect x={x + 26} y={top + 20} width={12} height={bottom - top - 40} />
-        <text x={x + 42} y={(top + bottom) / 2} fontSize="9" fill="currentColor" stroke="none">
-          {label}
-        </text>
-      </g>
-    );
-  });
-  const end = 40 + els.length * step;
-  return (
-    <svg
-      className="schematic"
-      viewBox={`0 0 ${width} ${bottom + 14}`}
-      role="img"
-      aria-label={`${w.label}: crossover network`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.2"
-    >
-      <text x="2" y={top + 4} fontSize="10" fill="currentColor" stroke="none">
-        +
-      </text>
-      <text x="2" y={bottom + 4} fontSize="10" fill="currentColor" stroke="none">
-        −
-      </text>
-      <path d={`M12 ${top} H40 M12 ${bottom} H${end + 20}`} />
-      {items}
-      <path d={`M${end} ${top} H${end + 20} V${top + 28} M${end + 20} ${bottom - 28} V${bottom}`} />
-      <rect x={end + 14} y={top + 28} width={12} height={bottom - top - 56} />
-      <path
-        d={`M${end + 26} ${top + 34} L${end + 42} ${top + 22} V${bottom - 22} L${end + 26} ${bottom - 34}`}
-      />
-      <text x={end + 30} y={bottom + 12} fontSize="9" fill="currentColor" stroke="none">
-        {w.inverted ? 'driver (− to +)' : 'driver'}
-      </text>
-    </svg>
   );
 }

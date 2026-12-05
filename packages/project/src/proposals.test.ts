@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCurve, parseDriver, type Driver } from '@boxwright/drivers';
 import { isWatertight, portMesh, sampleRoute } from '@boxwright/geometry';
 import {
+  CHEAP_STOCK,
   STOCK,
   STANDARD_CAPACITORS,
   STANDARD_INDUCTORS,
@@ -429,6 +430,53 @@ describe('three ways and the midrange chamber', () => {
     const r = computeProject(threeWay('tube'));
     expect(r.chamber!.style).toBe('tube');
     expect(r.chamber!.tube!.length).toBeGreaterThan(0.06);
+  });
+});
+
+describe('passive crossover goals', () => {
+  // The user's PC83-4 + DC28F-8 build, passive with default points.
+  function build(goal: 'precision' | 'cost') {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    p.driver = byModel('PC83-4');
+    p.load = {
+      kind: 'vented',
+      vb: 0.0057,
+      fb: 51.9,
+      radiatorFace: 'rear',
+      portStyle: 'printed',
+      portDiameter: 0.03,
+      portCount: 1,
+    };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel('DC28F-8') }];
+    p.crossover = { mode: 'passive', points: [], goal };
+    const s = computeProject(p).system!;
+    const parts = crossoverParts(s);
+    const dev = s.sum.db.flatMap((v, i) =>
+      s.sum.freq[i]! > 150 && s.sum.freq[i]! < 15000 ? [v - s.target[i]!] : [],
+    );
+    const rms = Math.sqrt(dev.reduce((a, b) => a + b * b, 0) / dev.length);
+    return { s, parts, price: parts.reduce((a, b) => a + b.price, 0), rms };
+  }
+
+  it('costs less in the cost goal, for a small loss of accuracy at most', () => {
+    const precise = build('precision');
+    const cheap = build('cost');
+    expect(cheap.price).toBeLessThan(precise.price);
+    expect(cheap.parts.length).toBeLessThanOrEqual(precise.parts.length);
+    expect(cheap.rms).toBeLessThan(precise.rms + 0.5);
+    // Cheap values only, iron cores from 1 mH.
+    for (const p of cheap.parts) {
+      expect(CHEAP_STOCK[p.part.kind]).toContain(p.part.value);
+      if (p.part.kind === 'L' && p.part.value >= 1e-3) expect(p.part.core).toBe('iron');
+    }
+  });
+
+  it('never keeps a large coil doing the work of a resistor', () => {
+    const { parts } = build('precision');
+    for (const p of parts)
+      if (p.part.kind === 'L') expect(p.part.value).toBeLessThanOrEqual(4.7e-3);
   });
 });
 
