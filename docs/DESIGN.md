@@ -193,7 +193,7 @@ What the graph gives:
 
 Lumped-element model solved in complex form, frequency by frequency (~200 log points, 10 Hz–20 kHz):
 
-- Electrical: Re, Le (semi-inductance model later), cable / crossover resistance.
+- Electrical: Re, Le as a semi-inductance (Leach / Wright: Z = K·(jω)^n with |Z| = ω·Le at 1 kHz, where datasheets measure it; n = 1 below 200 Hz, falling smoothly to 0.6 at 2 kHz). A pure inductor makes a full-range driver lose 15 dB between 1 and 8 kHz when its datasheet curve is flat; the semi-inductance about 9 dB, the rest being cone breakup and domes, which the model cannot see. Cable / crossover resistance.
 - Mechanical: Mms, Cms, Rms, Bl.
 - Acoustic: box compliance (Vb), leakage (Ql) and absorption (Qa) losses, then depending on the loading:
   - **sealed**: nothing more;
@@ -410,6 +410,8 @@ A "Filters" step (between Enclosure and Cutting) shapes the response of the chos
 **Electronics.** Outside the box, or inside: the board volume (0.4 L DSP amplifier, 0.15 L network by default, editable) is added to the gross volume so the net volume is kept. Guidance covers the sealed back plate, connections kept outside (power, input, DSP programming port) and network placement.
 
 **Port output.** The port (or radiator) is summed in the simulated response, so the filters correct cone + port together. Its pipe resonance is outside the lumped model: damping, not EQ.
+
+**Measured or modelled.** With the driver's FRD imported (Drivers step), the filters are fitted on the measurement (joined to the box simulation in the bass, baffle included) over the whole band, up to 16 kHz or the end of the FRD, with its ZMA for a passive network: the flattest result the filter can give. With the model alone they stop at the piston limit and say why: above it the model underestimates the treble of most drivers, and correcting that guess would make the real speaker bright. A user-chosen target curve is planned.
 
 **Curves.** With filters, the Response chart shows the filtered curve, the curve without filters and the **expected** curve (dotted), on a closer scale (33 dB instead of 45). A **Filters** tab shows the filter itself (EQ or network gain) over a wide translucent band, the correction needed (expected minus unfiltered): where they overlap, the filter does its job. Multi-way: the Response chart adds the expected sum and each driver alone (without crossover); the Filters tab shows, per way, the electrical filter, the acoustic result and the target slope, 0 dB at the reference level.
 

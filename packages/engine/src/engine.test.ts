@@ -16,6 +16,7 @@ import {
   valueAt,
   ventedTuning,
   type Response,
+  coilImpedance,
 } from './index.ts';
 
 const example = (name: string) =>
@@ -53,7 +54,8 @@ function impedancePeak(r: Response, f1: number, f2: number): number {
 }
 
 describe('validation 1: reproduces the synthetic FRD / ZMA (infinite baffle)', () => {
-  const d = toSimDriver(w165());
+  // The fixtures were generated with the classic pure-inductor coil.
+  const d = { ...toSimDriver(w165()), pureInductance: true };
   const frd = parseCurve(example('synthetic-w165.frd'));
   const zma = parseCurve(example('synthetic-w165.zma'));
   if (!frd.ok || !zma.ok) throw new Error('fixtures');
@@ -211,5 +213,19 @@ describe('recommendation', () => {
       priority: 'compact',
     });
     for (const c of rec.candidates) expect(c.load.vb).toBeLessThanOrEqual(0.06 + 1e-12);
+  });
+});
+
+describe('voice-coil semi-inductance', () => {
+  it('is a plain inductor in the bass and rises far slower in the treble', () => {
+    const le = 0.00038;
+    const [r1, x1] = coilImpedance(le, 50);
+    expect(r1).toBeCloseTo(0, 6);
+    expect(x1).toBeCloseTo(2 * Math.PI * 50 * le, 9);
+    const at1k = Math.hypot(...coilImpedance(le, 1000));
+    expect(at1k).toBeCloseTo(2 * Math.PI * 1000 * le, 9);
+    const pure20k = 2 * Math.PI * 20000 * le;
+    expect(Math.hypot(...coilImpedance(le, 20000))).toBeLessThan(pure20k / 2.5);
+    expect(Math.hypot(...coilImpedance(le, 20000, true))).toBeCloseTo(pure20k, 9);
   });
 });

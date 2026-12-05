@@ -10,7 +10,7 @@ import {
 import { abs, add, arg, c, div, inv, mul, scale, type Complex } from './complex.ts';
 import { DEFAULT_FREQUENCIES } from './frequencies.ts';
 import type { Load } from './load.ts';
-import type { SimDriver } from './params.ts';
+import { coilImpedance, type SimDriver } from './params.ts';
 
 export interface SimulationOptions {
   freqs?: number[];
@@ -98,7 +98,8 @@ export function simulate(d: SimDriver, load: Load, options: SimulationOptions = 
 
   for (const f of freqs) {
     const w = 2 * Math.PI * f;
-    const ze = c(d.re, w * d.le);
+    const [lr, lx] = coilImpedance(d.le, f, d.pureInductance);
+    const ze = c(d.re + lr, lx);
     const zm = c(d.rms, w * d.mms - 1 / (w * d.cms));
 
     let y = c(0, w * cab);

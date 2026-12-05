@@ -5,6 +5,8 @@ import { AIR_DENSITY, SPEED_OF_SOUND } from '@boxwright/units';
 export interface SimDriver {
   re: number;
   le: number;
+  /** Classic pure-inductor coil instead of the semi-inductance. Default false. */
+  pureInductance?: boolean;
   bl: number;
   mms: number;
   cms: number;
@@ -71,6 +73,29 @@ export function toSimDriver(driver: Driver): SimDriver {
 }
 
 /** RMS voltage that delivers `watts` into the nominal impedance. */
+/**
+ * Voice-coil inductance (DESIGN.md, section 7.1). Datasheets give Le at 1 kHz.
+ * Eddy currents in the pole make a real coil rise far slower than a pure
+ * inductor above that: as a semi-inductance (Leach, Wright) Z = K·(jω)^n, the
+ * pure model losing 12 dB of treble at 8 kHz on a full-range driver whose
+ * datasheet curve is flat. Below 200 Hz the coil is a plain inductor (n = 1);
+ * n falls smoothly to 0.6 at 2 kHz; |Z| = ω·Le at 1 kHz in every case.
+ * `pure` keeps n = 1 everywhere (the classic T/S model).
+ */
+export const SEMI_INDUCTANCE_EXPONENT = 0.6;
+
+export function coilImpedance(le: number, f: number, pure = false): [number, number] {
+  if (le <= 0) return [0, 0];
+  let n = 1;
+  if (!pure) {
+    const s = Math.min(1, Math.max(0, Math.log10(f / 200)));
+    n = 1 - (1 - SEMI_INDUCTANCE_EXPONENT) * s;
+  }
+  const mag = 2 * Math.PI * 1000 * le * (f / 1000) ** n;
+  const phase = (n * Math.PI) / 2;
+  return [mag * Math.cos(phase), mag * Math.sin(phase)];
+}
+
 export function voltageForPower(d: Pick<SimDriver, 'zNominal'>, watts: number): number {
   return Math.sqrt(watts * d.zNominal);
 }

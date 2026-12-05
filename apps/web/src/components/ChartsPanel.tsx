@@ -194,14 +194,30 @@ export function ChartsPanel({ result, theme, compare }: Props) {
   switch (view) {
     case 'response': {
       if (sys) {
+        // One way with its FRD and filters: the measurement through the filters.
+        const oneWayFilters = sys.ways.length === 1 && filters;
         const s: ChartSeries[] = [
           {
-            label: sys.ways.length > 1 ? 'Sum' : `${LOAD_LABELS[selected.kind]}, with FRD`,
-            values: sys.sum.db,
+            label:
+              sys.ways.length > 1
+                ? 'Sum'
+                : `${LOAD_LABELS[selected.kind]}, with FRD${oneWayFilters ? ` and ${filters.mode === 'digital' ? 'DSP' : 'network'}` : ''}`,
+            values: oneWayFilters ? sys.sum.db.map((v, i) => v + filters.gain[i]!) : sys.sum.db,
             color: COLORS[selected.kind],
             width: 2.5,
           },
         ];
+        if (oneWayFilters) {
+          s.push(EXPECTED(filters.target), {
+            label: 'Without filters',
+            values: sys.sum.db,
+            color: COLORS[selected.kind],
+            faded: true,
+            alpha: 0.6,
+            width: 1.25,
+            dash: [2, 3],
+          });
+        }
         if (sys.ways.length > 1) {
           s.push(EXPECTED(sys.target));
           sys.ways.forEach((w, i) =>
@@ -225,7 +241,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
               width: 1,
             }),
           );
-        } else if (baffle && baffle.length === freq.length) {
+        } else if (!oneWayFilters && baffle && baffle.length === freq.length) {
           s.push({
             label: 'Model only',
             values: selected.response.spl.map((v, i) => v + baffle[i]!),
@@ -281,7 +297,11 @@ export function ChartsPanel({ result, theme, compare }: Props) {
         });
         chart = { series: s, yLabel: 'dB (0 = reference level)', yRange: [-36, 12] };
       } else if (filters) {
-        const raw = selected.response.spl.map((v, i) => v + (baffle?.[i] ?? 0));
+        // Measured (FRD) when there is one, else the model with its baffle.
+        const raw =
+          result.system?.ways.length === 1 && result.system.ways[0]!.source !== 'model'
+            ? result.system.sum.db
+            : selected.response.spl.map((v, i) => v + (baffle?.[i] ?? 0));
         const [lo, hi] = filters.band;
         const needed = filters.target.map((t, i) =>
           freq[i]! >= lo && freq[i]! <= hi ? t - raw[i]! : Number.NaN,

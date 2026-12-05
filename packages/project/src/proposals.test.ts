@@ -433,6 +433,47 @@ describe('three ways and the midrange chamber', () => {
   });
 });
 
+describe('one-way filters', () => {
+  function oneWay(mode: 'digital' | 'passive', withFrd: boolean) {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    const w165 = parseDriver(
+      JSON.parse(
+        readFileSync(
+          new URL('../../../data/drivers/example/synthetic-w165.json', import.meta.url),
+          'utf8',
+        ),
+      ),
+    );
+    if (!w165.ok) throw new Error('bad driver');
+    p.driver = w165.driver;
+    p.load = { kind: 'sealed', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.filters = { mode, electronics: 'outside', placement: 'free' };
+    if (withFrd) {
+      const c = parseCurve(
+        readFileSync(new URL('../../../data/examples/synthetic-w165.frd', import.meta.url), 'utf8'),
+      );
+      if (!c.ok) throw new Error('bad curve');
+      p.main = { frd: { name: 'w165.frd', ...c.curve } };
+    }
+    return computeProject(p).filters!;
+  }
+
+  it('fits the whole band on the measured response', () => {
+    const f = oneWay('digital', true);
+    expect(f.band[1]).toBeGreaterThan(10000);
+    expect(f.errorAfter).toBeLessThan(f.errorBefore);
+    expect(f.notes.some((n) => n.includes('driver model'))).toBe(false);
+  });
+
+  it('stops at the piston limit on the model alone, and says why', () => {
+    const f = oneWay('digital', false);
+    expect(f.band[1]).toBeLessThan(5000);
+    expect(f.notes.some((n) => n.includes('driver model'))).toBe(true);
+  });
+});
+
 describe('passive crossover goals', () => {
   // The user's PC83-4 + DC28F-8 build, passive with default points.
   function build(goal: 'precision' | 'cost') {

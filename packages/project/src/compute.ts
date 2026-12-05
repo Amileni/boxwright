@@ -551,11 +551,28 @@ export function computeProject(
     if (sys) result.system = sys;
   }
   if (f && !multiWay) {
+    // One way with its FRD: the filters work on the measurement, whole band.
+    const way = result.system?.ways.length === 1 ? result.system.ways[0] : undefined;
+    const frd = project.main?.frd;
+    const measured =
+      way && way.source !== 'model' && frd
+        ? {
+            db: way.db,
+            impedance: way.impedance.every(Number.isFinite)
+              ? way.impedance
+              : selected.response.impedance,
+            impedancePhase: way.impedance.every(Number.isFinite)
+              ? way.impedancePhase
+              : selected.response.impedancePhase,
+            top: frd.freq.at(-1)!,
+          }
+        : undefined;
     const filters = designFilters({
       choice: f,
       sim: driver.sim,
       selected,
       baffle: result.baffle,
+      ...(measured ? { measured } : {}),
       ...(driver.pistonLimit ? { pistonLimit: driver.pistonLimit } : {}),
       power: targets.power,
     });

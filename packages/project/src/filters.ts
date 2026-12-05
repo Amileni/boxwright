@@ -102,6 +102,12 @@ export interface FilterInput {
   baffle?: number[];
   pistonLimit?: number;
   power: number;
+  /**
+   * The driver as measured (its FRD joined to the box simulation, baffle
+   * included, dB) and its impedance (ZMA or model): the filters are then fitted
+   * on it over the whole band, not only up to the piston limit.
+   */
+  measured?: { db: number[]; impedance: number[]; impedancePhase: number[]; top: number };
 }
 
 /**
@@ -122,6 +128,7 @@ export function designFilters(input: FilterInput): FilterResult | undefined {
     input.baffle,
     input.pistonLimit,
     input.power,
+    input.measured,
   ]);
   if (memo.has(key)) return memo.get(key);
   const out = design(input);
@@ -136,13 +143,26 @@ function design(input: FilterInput): FilterResult | undefined {
   const r = selected.response;
   const freqs = r.freq;
   const baffle = input.baffle && input.baffle.length === freqs.length ? input.baffle : undefined;
-  const raw = r.spl.map((v, i) => v + (baffle?.[i] ?? 0));
+  const measured =
+    input.measured && input.measured.db.length === freqs.length ? input.measured : undefined;
+  const raw = measured ? measured.db : r.spl.map((v, i) => v + (baffle?.[i] ?? 0));
+  const zMag = measured?.impedance ?? r.impedance;
+  const zPhase = measured?.impedancePhase ?? r.impedancePhase;
   const step = baffle ? baffleStep(freqs, baffle) : freqs.map(() => 0);
   const k = COMPENSATION[choice.placement ?? 'wall'];
-  const fHi = Math.min(freqs.at(-1)! * 0.9, input.pistonLimit ?? Infinity);
+  // With a measurement, the whole band (up to 16 kHz or the end of the FRD);
+  // with the model alone, up to the piston limit, beyond which it only guesses.
+  const fHi = measured
+    ? Math.min(16000, measured.top * 0.9, freqs.at(-1)! * 0.9)
+    : Math.min(freqs.at(-1)! * 0.9, input.pistonLimit ?? Infinity);
   const naturalF3 = selected.f3;
   const order = selected.kind === 'sealed' ? 2 : 4;
   const notes: string[] = [];
+  if (!measured && fHi < 15000) {
+    notes.push(
+      `Above ${Math.round(fHi)} Hz the curve is the driver model, which cannot see cone breakup or a dome and usually underestimates the treble: the filters leave it alone. Import the driver's FRD (Drivers step) and they correct the whole band.`,
+    );
+  }
 
   if (choice.mode === 'digital') {
     const sampleRate = choice.sampleRate ?? 48000;
@@ -272,7 +292,7 @@ function design(input: FilterInput): FilterResult | undefined {
   );
   const bsc =
     baffle && choice.baffleCompensation !== false
-      ? designBsc(freqs, raw, desired, weight, r.impedance, r.impedancePhase, core, zobel)
+      ? designBsc(freqs, raw, desired, weight, zMag, zPhase, core, zobel)
       : undefined;
   // A network that barely helps is not worth building.
   const useBsc = bsc && bsc.error < before - 0.25 ? bsc : undefined;
@@ -284,7 +304,7 @@ function design(input: FilterInput): FilterResult | undefined {
     ...(useBsc ? { bsc: { l: useBsc.l, r: useBsc.r, core } } : {}),
     ...(zobel ? { zobel } : {}),
   };
-  const p = passiveResponse(network, freqs, r.impedance, r.impedancePhase);
+  const p = passiveResponse(network, freqs, zMag, zPhase);
   const parts: PassivePart[] = [];
   if (network.bsc) {
     const { l, r: rb } = network.bsc;

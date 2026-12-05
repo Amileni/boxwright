@@ -13,6 +13,7 @@ import {
   type NetPart,
   biquad,
   biquadAt,
+  coilImpedance,
   fitEq,
   butterworthHighPassDb,
   filterAt,
@@ -160,12 +161,12 @@ export function tweeterModel(
   const qes = ts.qes?.value;
   const le = ts.le?.value ?? 0;
   const zc = freq.map((f) => {
-    const w = 2 * Math.PI * f;
-    if (!qms || !qes) return [re, w * le] as const;
+    const [lr, lx] = coilImpedance(le, f);
+    if (!qms || !qes) return [re + lr, lx] as const;
     const res = (re * qms) / qes;
     const d = qms * (f / fs - fs / f);
     // Re + jωLe + Res / (1 + jd)
-    return [re + res / (1 + d * d), w * le - (res * d) / (1 + d * d)] as const;
+    return [re + lr + res / (1 + d * d), lx - (res * d) / (1 + d * d)] as const;
   });
   return {
     spl: freq.map((f) => {
