@@ -37,7 +37,9 @@ The size of the speaker must be known before the driver is picked: today the box
 - When picking a driver, see for each one an estimate of the box volume and outside size it needs.
 - Be able to browse drivers by size class (small drivers for small boxes, etc.).
 
-**[Decision]** Added to lot 2 (DESIGN.md, section 10.5).
+- Alternative entry point: say first what the speaker is for and how big it should be, then get **build proposals**: a driver that suits, with the matching passive radiators or port.
+
+**[Decision]** Added to lot 2 (DESIGN.md, sections 10.5 and 10.6). Both entry points are kept: "Suggest builds" (from the usage) and "I know my driver" (search).
 
 ### 2.2 Driver bank
 
@@ -299,4 +301,5 @@ There is no official public API covering drivers. Do not depend on a single sour
 | Materials | MDF, birch plywood and cheap common panels |
 | Interface | Light / dark theme switch; step number inverted when the step is complete |
 | Speaker size | Format chosen in the context step; box volume and size estimated for each driver in the picker (lot 2) |
+| Build proposals | From the usage and format, propose complete builds (driver + passive radiators or port); searching a known driver stays possible (lot 2) |
 | Open driver data | Boxdex (CC0) loaded by the browser as a remote source, not republished (DESIGN.md, section 11.3) |

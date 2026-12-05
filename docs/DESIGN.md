@@ -357,6 +357,30 @@ Example: "≈ 9–16 L · about 23 × 36 × 29 cm · fits Bookshelf".
 
 Tests: volume range against `recommend`; badge logic at the range limits; no more than 20 remote fetches per search.
 
+### 10.6 Build proposals (lot 2)
+
+A second way in: describe the usage and the format first, then choose among complete builds instead of a bare driver.
+
+**Flow.** Context (usage + format) → step 2 opens on **Suggested builds** when a format is chosen, with a second tab **I know my driver** (the search of section 10.2, with the size estimate of 10.5). Choosing a proposal fills the driver, the loading and its radiators or port in one go: steps 2 and 3 turn complete, and the user can still adjust everything afterwards.
+
+**Proposal card.** Example: "Dayton RS150-8 + 2 × SB Acoustics SB13PFCR-00 · 9 L · F3 48 Hz · about 22 × 33 × 27 cm · radiators underneath, 45 mm feet". Each card shows the curve thumbnail, the reason it was chosen and the links to the datasheets and retailers.
+
+**How proposals are built** (`packages/engine`, new `proposeBuilds`):
+
+1. Candidates: drivers with complete data (curated set and the user's own drivers; not Boxdex, whose records lack mounting dimensions), whose size class suits the format.
+2. For each driver, the three loadings with the volume capped by the format:
+   - **sealed**: Qtc between 0.6 and 1.0 inside the volume, else rejected;
+   - **vented**: port from `designVented`, rejected if it does not fit the box or exceeds the air-speed limit at the target power;
+   - **passive radiator**: pairing with the radiators of the bank (1 or 2 units): the radiators must displace at least 1.5 × the driver (Sd·Xmax, 2 × preferred), reach the tuning with an added mass between 0 and the maximum allowed by the radiator, and fit on the chosen face (rear or bottom by default, section 7.3). The best pair is the one closest to 2 × displacement with the fewest units.
+3. Score by the priority of the targets (deep bass, loudness, compact), as in section 7.2, with penalties for warnings. Show the 3 to 6 best, and at most two per driver so the list stays varied.
+4. Nothing fits: say why (format too small for the bass target, not enough output…) and suggest relaxing one target.
+
+Computed in a Web Worker: about 25 drivers × (3 loadings + radiator pairs) simulations, well under a second.
+
+**Data this needs.** Proposals are only as good as the bank: the curated set must include passive radiators with Sd, Mms, Cms, Qms, Xmax, outer diameter and **maximum added mass** (new optional field `mechanical.maxAddedMass` in the driver schema, from the datasheet or the supplied weights), and mounting dimensions for every driver.
+
+Tests: a known driver and radiator pair is proposed for the matching format; rejection rules (port too long, radiator too small, Qtc out of range); explanation when nothing fits.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.
@@ -425,7 +449,7 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 |---|---|---|
 | **0 — Skeleton** | Monorepo, MIT `LICENSE`, `DATA_LICENSE.md`, CI (lint / test / build), Pages deployment, empty React app, `units` package | Public URL shows the app |
 | **1 — MVP** | Driver schema + validators + importers (native JSON, CSV, FRD/ZMA parser, Boxdex), driver picker over the three layers, single solver (sealed, vented, passive radiator), loading recommendation, rectangular box (dimensions and 2D drawing), radiator placement rear / bottom / sides with feet clearance, charts (SPL, Z, excursion, port speed / radiator excursion, max SPL, group delay), projects in IndexedDB with file export / import, light / dark theme, step completion badges, 4 internal validation cases | Pick a driver → compared sealed / vented / radiator curves on the published site |
-| **2** | **Size preview before choosing the driver** (format in the context step, volume and size estimate for each driver, size classes: section 10.5), curated driver set, baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Size known before picking a driver; consistent 3D, net volume and cutting plan |
+| **2** | Curated driver and passive-radiator set; **size preview before choosing the driver** (format in the context step, volume and size estimate for each driver, size classes: section 10.5); **build proposals** from the usage, driver + radiators or port (section 10.6); baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Size known before picking a driver; a format gives working builds; consistent 3D, net volume and cutting plan |
 | **3** | Multi-way, FRD / ZMA in the sum, active then passive crossovers, VituixCAD / WinISD importers if not done, first network connector, retailer links | Sum of ways with FRD / ZMA |
 | **4** | Room, multiple speakers, level map, outdoor | Comparison of placements |
 | **5** | Slanted faces, portable format, battery, water resistance, CNC + DXF | A complete portable project down to the cutting plan |
