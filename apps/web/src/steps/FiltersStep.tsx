@@ -6,6 +6,7 @@ import {
   type FilterResult,
   type ProjectResult,
 } from '@boxwright/project';
+import { CrossoverPanel } from '../components/CrossoverPanel.tsx';
 import { Choice, NumberField, SelectField } from '../components/fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { fmt, hz, litres } from '../lib/format.ts';
@@ -46,6 +47,32 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
 
   const mode = choice?.mode;
   const f = result.filters;
+
+  if ((project.ways ?? []).length) {
+    // Several ways: the crossover replaces the single-driver filters.
+    const active = (project.crossover?.mode ?? 'active') === 'active';
+    const electronics: FilterChoice = {
+      ...(choice ?? DEFAULT_FILTERS),
+      mode: active ? 'digital' : 'passive',
+    };
+    return (
+      <div className="step-body">
+        <p className="muted">
+          The crossover splits the signal between the ways. The curves show each way through its
+          filters and their sum at the listening point.
+        </p>
+        <CrossoverPanel result={result} />
+        <Electronics
+          choice={electronics}
+          set={set}
+          result={result}
+          ways={1 + (project.ways ?? []).length}
+        />
+        <PortNote result={result} highPass={false} />
+      </div>
+    );
+  }
+
   return (
     <div className="step-body">
       <p className="muted">
@@ -414,15 +441,21 @@ function Electronics({
   choice,
   set,
   result,
+  ways = 1,
 }: {
   choice: FilterChoice;
   set: Setter;
   result: ProjectResult;
+  ways?: number;
 }) {
   const inside = choice.electronics === 'inside';
   const mode = choice.mode;
   const tips: string[] = [];
-  if (mode === 'digital') {
+  if (ways > 1 && mode === 'digital') {
+    tips.push(
+      `A DSP with a crossover block and ${ways} outputs per speaker, each on its own amplifier channel (${2 * ways} channels for a stereo pair): an ADAU1701 or similar DSP amplifier board, a miniDSP with a multichannel amplifier.`,
+    );
+  } else if (mode === 'digital') {
     tips.push(
       'Any DSP with enough parametric bands and a high-pass per channel will do: an ADAU1701 board (SigmaStudio), a DSP amplifier board with its app, a miniDSP, or Equalizer APO on a computer.',
     );

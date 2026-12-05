@@ -411,6 +411,16 @@ A "Filters" step (between Enclosure and Cutting) shapes the response of the chos
 
 **Port output.** The port (or radiator) is summed in the simulated response, so the filters correct cone + port together. Its pipe resonance is outside the lumped model: damping, not EQ.
 
+### 10.9 Multi-way (lot 3, first part)
+
+**Ways.** The main driver keeps its role (it sets the loading and the box); a tweeter and optionally a midrange are added in the Drivers step, from the bank (three curated tweeters: Dayton ND25FA-4, DC28F-8, SB Acoustics SB26STAC-C000-4) or the user's imports. They are stacked on the front, top first, right above the woofer (ways close together lobe less). The box keeps its net volume: front drivers add their displacement, a midrange its closed chamber (Qtc 0.707, 0.5–4 L).
+
+**Responses.** The analysis grid runs from 10 Hz to 20 kHz, 24 points per octave. Per way: the box simulation (woofer), a closed chamber (midrange), or the datasheet model of a closed-back tweeter (sensitivity at 2.83 V and a 2nd-order high-pass at Fs, Q = Qts; impedance from Re, Le, Qms, Qes), because few tweeters publish Mms or Bl. An imported FRD replaces the model above a splice frequency (woofer 300 Hz, midrange 200 Hz, tweeter 1.3 × the first FRD point and at least 300 Hz), blended over ±1/3 octave; the model is shifted to the measured level. Baffle diffraction is computed at each driver's own position. Phase is rebuilt as minimum phase (real cepstrum, 65 536 points at 96 kHz), since manufacturer FRD phases carry unknown time offsets; the acoustic centre depth of each driver (cone: 0.35 × its depth, dome: 3 mm, editable) restores the timing. ZMA files replace the simulated impedance.
+
+**Active crossover.** Analog prototypes: Butterworth 1–4, Linkwitz-Riley 2 and 4, Bessel 2–4 (−3 dB at the corner). Default points: woofer → tweeter at max(2.2 × Fs of the tweeter, 1.5 kHz), at most 2.5 × the woofer piston limit; woofer → midrange at 0.4 × the woofer piston limit, between 250 and 500 Hz; LR4. Levels are matched to the woofer below the first point (0.5 dB steps); when the user has not chosen, each way's polarity is the one that sums flatter over two octaves around its crossover. The sum is complex, at a listening point on the tweeter axis (2 m by default), with each driver's path difference. A dip of more than 6 dB near a crossover point is reported. Output: curves of each way and the sum, a text file of DSP settings, the PDF.
+
+**Still to come in lot 3**: passive crossovers (nodal analysis on the ZMA, standard parts), VituixCAD / WinISD importers, the first network connector and retailer links.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

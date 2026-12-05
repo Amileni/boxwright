@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "id": "sb-acoustics/sb26stac-c000-4",
+  "brand": "SB Acoustics",
+  "model": "SB26STAC-C000-4",
+  "kind": "tweeter",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "SB Acoustics product page",
+      "url": "https://sbacoustics.com/product/sb26stac-c000-4/",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 750,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 3.2,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00004,
+      "unit": "H",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 3,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qes": {
+      "value": 1.78,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 1.12,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.00062,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 1.6,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0003,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.0006,
+      "unit": "m",
+      "source": "maker",
+      "status": "derived"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 4,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 120,
+      "unit": "W",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 91.5,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.0254,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.1,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.07,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.0332,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Dimensions from the datasheet drawing: cutout = rear body diameter, depth behind the faceplate. Power rated with a 2.6 kHz 12 dB/oct high-pass. Xmax = half of the published linear coil travel (1.2 mm p-p)."
+}

@@ -38,11 +38,13 @@ import {
   sizeRectangularBox,
   type BaffleLayout,
   type Panel,
+  type BoxInput,
   type BoxResult,
   type Dimensions,
   type RadiatorFace,
 } from '@boxwright/geometry';
 import { ELECTRONICS_VOLUME, designFilters, type FilterResult } from './filters.ts';
+import { computeSystem, midChamber, orderedWays, type SystemResult } from './system.ts';
 import { effectiveTargets } from './targets.ts';
 import type { LoadChoice, Project } from './types.ts';
 
@@ -159,6 +161,28 @@ export interface ProjectResult {
   filters?: FilterResult;
   /** Volume taken by electronics inside the box, m³. */
   electronicsVolume?: number;
+  /** Several ways, or one with its FRD: per-way responses and their sum. */
+  system?: SystemResult;
+  /** Other front drivers, top first, matching `layout.fronts` (for the 3D view). */
+  fronts?: { outer: number; depth: number }[];
+}
+
+/** Footprint on the front of the other ways, top first (tweeter, then midrange). */
+function frontWays(project: Project) {
+  return [...orderedWays(project)]
+    .reverse()
+    .filter((w) => w.driver)
+    .map((w) => {
+      const mech = estimateMechanical(w.driver!).mechanical;
+      const outer = mech.outerDiameter?.value ?? (w.role === 'tweeter' ? 0.1 : 0.12);
+      return {
+        outerDiameter: outer,
+        cutoutDiameter: mech.cutoutDiameter?.value ?? outer * 0.8,
+        depth: mech.depth?.value ?? (w.role === 'tweeter' ? 0.03 : 0.06),
+        displacementVolume:
+          (mech.displacementVolume?.value ?? 0) + (w.role === 'mid' ? midChamber(w) : 0),
+      };
+    });
 }
 
 /** Printed tube for a vented design: flange 8 mm wide, 3 mm thick. */
@@ -209,9 +233,19 @@ export function computeProject(
     : undefined;
   const f = project.filters;
   if (f?.electronics === 'inside') {
-    result.electronicsVolume = f.electronicsVolume ?? ELECTRONICS_VOLUME[f.mode];
+    // Several ways: a DSP with one amplifier per way, or a passive crossover.
+    const kind = project.ways?.length
+      ? project.crossover?.mode === 'passive'
+        ? 'passive'
+        : 'digital'
+      : f.mode;
+    result.electronicsVolume = f.electronicsVolume ?? ELECTRONICS_VOLUME[kind];
   }
+  const fronts = frontWays(project);
+  if (fronts.length)
+    result.fronts = fronts.map((f) => ({ outer: f.outerDiameter, depth: f.depth }));
   result.box = sizeBox(driver.driver, selected.load, {
+    ...(fronts.length ? { frontDrivers: fronts } : {}),
     ...(result.electronicsVolume ? { extraVolume: result.electronicsVolume } : {}),
     thickness: project.enclosure.thickness ?? 0.018,
     ratios: project.enclosure.ratios,
@@ -228,6 +262,9 @@ export function computeProject(
     box,
     thickness,
     driverOuter: mech.outerDiameter?.value ?? 0.1,
+    ...(fronts.length
+      ? { fronts: fronts.map((f) => ({ outer: f.outerDiameter, cutout: f.cutoutDiameter })) }
+      : {}),
     ...(project.enclosure.driverOffset ? { driverOffset: project.enclosure.driverOffset } : {}),
     ...(load.kind === 'vented'
       ? { port: { diameter: load.port.diameter, count: load.port.count } }
@@ -284,7 +321,21 @@ export function computeProject(
     y: result.layout.driver.y,
     edgeRadius: project.enclosure.edgeRadius ?? 0,
   });
-  if (f) {
+  const multiWay = (project.ways ?? []).length > 0;
+  if (multiWay || project.main?.frd || project.main?.zma) {
+    const sys = computeSystem({
+      project,
+      main: driver,
+      mainSpl: selected.response.spl,
+      mainImpedance: selected.response.impedance,
+      freq: selected.response.freq,
+      box,
+      layout: result.layout,
+      edgeRadius: project.enclosure.edgeRadius ?? 0,
+    });
+    if (sys) result.system = sys;
+  }
+  if (f && !multiWay) {
     const filters = designFilters({
       choice: f,
       sim: driver.sim,
@@ -306,6 +357,7 @@ export interface BoxOptions {
   density?: number;
   /** Electronics or other parts inside the box, m³. */
   extraVolume?: number;
+  frontDrivers?: BoxInput['frontDrivers'];
 }
 
 /** Rectangular box for a driver and a load (mechanical data estimated if missing). */
@@ -336,6 +388,7 @@ export function sizeBox(driver: Driver, load: Load, opts: BoxOptions): BoxResult
     ratios: opts.ratios,
     locked: opts.locked ?? {},
     ...(opts.extraVolume ? { extraVolume: opts.extraVolume } : {}),
+    ...(opts.frontDrivers ? { frontDrivers: opts.frontDrivers } : {}),
     ...(opts.density ? { density: opts.density } : {}),
   });
 }

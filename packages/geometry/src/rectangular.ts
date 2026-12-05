@@ -44,6 +44,11 @@ export interface BoxInput {
   /** Panel thickness, m. */
   thickness: number;
   driver: DriverFootprint;
+  /**
+   * Other drivers on the front (tweeter, midrange), stacked above the main one.
+   * Their displacement includes any closed chamber behind them.
+   */
+  frontDrivers?: DriverFootprint[];
   port?: PortSpec;
   radiator?: RadiatorSpec;
   /** Width : height : depth proportions. Default 0.62 : 1.62 : 1 (golden ratio). */
@@ -115,7 +120,9 @@ export function sizeRectangularBox(input: BoxInput): BoxResult {
   const warnings: string[] = [];
 
   // Volumes displaced inside the box.
-  const driverVol = input.driver.displacementVolume;
+  const fronts = input.frontDrivers ?? [];
+  const driverVol =
+    input.driver.displacementVolume + fronts.reduce((s, d) => s + d.displacementVolume, 0);
   let portVol = 0;
   if (input.port) {
     const wall = input.port.wall ?? 0.003;
@@ -138,6 +145,16 @@ export function sizeRectangularBox(input: BoxInput): BoxResult {
   };
   need('front', input.driver.outerDiameter + 2 * margin);
   min.depth = Math.max(min.depth, input.driver.depth + 0.02 + t);
+  if (fronts.length) {
+    // Stacked vertically, centred: the widest sets the width, the sum the height.
+    const all = [input.driver, ...fronts];
+    min.width = Math.max(min.width, ...all.map((d) => d.outerDiameter + 2 * margin));
+    min.height = Math.max(
+      min.height,
+      all.reduce((s, d) => s + d.outerDiameter, 0) + (all.length + 1) * margin,
+    );
+    for (const d of fronts) min.depth = Math.max(min.depth, d.depth + 0.02 + t);
+  }
   if (input.radiator && radiatorOuter) {
     // Two radiators on the same face sit side by side along the longer axis.
     const perFace = input.radiator.count;

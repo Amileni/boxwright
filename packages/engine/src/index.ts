@@ -10,3 +10,5 @@ export * from './recommend.ts';
 export * from './baffle.ts';
 export * from './optimise.ts';
 export * from './filters.ts';
+export * from './curves.ts';
+export * from './crossover.ts';

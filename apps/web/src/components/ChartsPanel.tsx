@@ -17,6 +17,9 @@ const COLORS: Record<LoadKind, string> = {
   'passive-radiator': '--c-radiator',
 };
 
+/** Woofer, midrange, tweeter (or woofer, tweeter). */
+const WAY_COLORS = ['--c-sealed', '--c-radiator', '--accent'];
+
 type Tab = 'response' | 'impedance' | 'excursion' | 'vent' | 'maxspl' | 'delay';
 const TABS: { id: Tab; label: string; output: OutputId }[] = [
   { id: 'response', label: 'Response', output: 'chart-response' },
@@ -107,6 +110,9 @@ export function ChartsPanel({ result, theme, compare }: Props) {
     );
   }
 
+  // Multi-way, or one way with its FRD (not while comparing loadings).
+  const sys = compare ? undefined : result.system;
+  const measured = !!sys && sys.ways.every((w) => w.source !== 'model');
   const power = sim.powerRms ? Math.min(result.targets.power, sim.powerRms) : result.targets.power;
   const scale = (r: Response) => voltageForPower(sim, power) / r.voltage;
   const freq = selected.response.freq;
@@ -169,6 +175,41 @@ export function ChartsPanel({ result, theme, compare }: Props) {
   };
   switch (tab) {
     case 'response': {
+      if (sys) {
+        const s: ChartSeries[] = [
+          {
+            label: sys.ways.length > 1 ? 'Sum' : `${LOAD_LABELS[selected.kind]}, with FRD`,
+            values: sys.sum.db,
+            color: COLORS[selected.kind],
+            width: 2.5,
+          },
+        ];
+        if (sys.ways.length > 1) {
+          sys.ways.forEach((w, i) =>
+            s.push({
+              label: w.label.split(':')[0]!,
+              values: sys.sum.ways[i]!,
+              color: WAY_COLORS[i] ?? '--muted',
+              alpha: 0.85,
+              width: 1.25,
+              dash: [4, 3],
+            }),
+          );
+        } else if (baffle && baffle.length === freq.length) {
+          s.push({
+            label: 'Model only',
+            values: selected.response.spl.map((v, i) => v + baffle[i]!),
+            color: '--muted',
+            faded: true,
+            alpha: 0.6,
+            width: 1.25,
+            dash: [2, 3],
+          });
+        }
+        const top = Math.max(...s.flatMap((x) => x.values)) + 3;
+        chart = { series: s, yLabel: 'dB SPL (2.83 V, 1 m)', yRange: [top - 45, top] };
+        break;
+      }
       // With a box, add the baffle step and edge diffraction (same baffle for all).
       const b = baffle && baffle.length === freq.length ? baffle : undefined;
       const s = series((c) => (b ? c.response.spl.map((v, i) => v + b[i]!) : c.response.spl));
@@ -181,7 +222,37 @@ export function ChartsPanel({ result, theme, compare }: Props) {
       break;
     }
     case 'impedance':
-      chart = { series: series((c) => c.response.impedance), yLabel: 'Ω' };
+      if (sys && sys.ways.length > 1) {
+        chart = {
+          series: sys.ways.map((w, i) => ({
+            label: `${w.label.split(':')[0]}${w.impedanceSource === 'zma' ? ' (ZMA)' : ''}`,
+            values: w.impedance.map((z) => (Number.isFinite(z) ? z : 0)),
+            color: WAY_COLORS[i] ?? '--muted',
+            width: 1.75,
+          })),
+          yLabel: 'Ω (each way on its own amplifier channel)',
+        };
+      } else if (sys?.ways[0]?.impedanceSource === 'zma') {
+        chart = {
+          series: [
+            {
+              label: 'Measured (ZMA)',
+              values: sys.ways[0].impedance,
+              color: COLORS[selected.kind],
+              width: 2.5,
+            },
+            ...series((c) => c.response.impedance).map((x) => ({
+              ...x,
+              label: 'Model',
+              faded: true,
+              dash: [2, 3],
+            })),
+          ],
+          yLabel: 'Ω',
+        };
+      } else {
+        chart = { series: series((c) => c.response.impedance), yLabel: 'Ω' };
+      }
       break;
     case 'excursion':
       chart = {
@@ -268,7 +339,9 @@ export function ChartsPanel({ result, theme, compare }: Props) {
             yLabel={chart.yLabel}
             {...(chart.lines ? { lines: chart.lines } : {})}
             {...(chart.yRange ? { yRange: chart.yRange } : {})}
-            {...(result.driver?.pistonLimit ? { shadeFrom: result.driver.pistonLimit } : {})}
+            {...(result.driver?.pistonLimit && !measured
+              ? { shadeFrom: result.driver.pistonLimit }
+              : {})}
             theme={theme}
           />
         ) : (
@@ -276,6 +349,12 @@ export function ChartsPanel({ result, theme, compare }: Props) {
         )}
       </Output>
       <p className="reliability">
+        {measured && (
+          <>
+            <span className="badge badge-published">FRD</span> Measured curves above the splice, box
+            simulation below, minimum phase.{' '}
+          </>
+        )}
         <span className="badge badge-model">T/S model</span>{' '}
         {baffle
           ? 'Free space with baffle step and edge diffraction (simplified model), no room.'

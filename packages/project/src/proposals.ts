@@ -59,7 +59,7 @@ export function proposeBuilds(
   targets: Targets,
   opts: { limit?: number; perDriver?: number } = {},
 ): ProposalResult {
-  const drivers = bank.filter((d) => d.kind !== 'passive-radiator');
+  const drivers = bank.filter((d) => d.kind !== 'passive-radiator' && d.kind !== 'tweeter');
   const radiators = bank
     .filter((d) => d.kind === 'passive-radiator')
     .flatMap((d) => {

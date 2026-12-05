@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseDriver, type Driver } from '@boxwright/drivers';
+import { parseCurve, parseDriver, type Driver } from '@boxwright/drivers';
 import { isWatertight, portMesh } from '@boxwright/geometry';
 import {
   STANDARD_CAPACITORS,
@@ -289,5 +289,59 @@ describe('filters', () => {
     const d = r.filters!.digital!;
     const text = eqText([d.highPass!, ...d.bands], d.preamp);
     expect(text).toMatch(/^Preamp: -?\d+\.\d dB\nFilter 1: ON HPQ Fc \d+ Hz Q 0\.71\n/);
+  });
+});
+
+describe('multi-way', () => {
+  function twoWay() {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'bookshelf',
+    };
+    p.driver = byModel('RS150-8');
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel('SB26STAC-C000-4') }];
+    p.crossover = { mode: 'active', points: [] };
+    return p;
+  }
+
+  it('stacks the tweeter above the woofer and cuts both holes', () => {
+    const one = computeProject({ ...twoWay(), ways: [] });
+    const two = computeProject(twoWay());
+    const front = two.panels!.find((x) => x.id === 'front')!;
+    expect(front.holes.filter((h) => h.kind === 'driver')).toHaveLength(2);
+    expect(two.layout!.fronts[0]!.y).toBeLessThan(two.layout!.driver.y);
+    expect(two.box!.netVolume).toBeCloseTo(one.box!.netVolume, 6);
+    expect(stepComplete('filters', twoWay(), two)).toBe(true);
+  });
+
+  it('sums the ways through an LR4 crossover into a flat response', () => {
+    const r = computeProject(twoWay());
+    const s = r.system!;
+    expect(s.ways.map((w) => w.id)).toEqual(['main', 'tweeter']);
+    expect(s.points[0]!.freq).toBeGreaterThanOrEqual(1500);
+    expect(s.points[0]!.freq).toBeLessThanOrEqual(3000);
+    // The tweeter is louder: the automatic gain brings it down.
+    expect(s.ways[1]!.gain).toBeLessThan(0);
+    const band = s.sum.freq.flatMap((f, i) => (f > 300 && f < 10000 ? [s.sum.db[i]!] : []));
+    expect(Math.max(...band) - Math.min(...band)).toBeLessThan(8);
+  });
+
+  it('joins an imported FRD to the box simulation', () => {
+    const text = readFileSync(
+      new URL('../../../data/examples/synthetic-w165.frd', import.meta.url),
+      'utf8',
+    );
+    const curve = parseCurve(text);
+    if (!curve.ok) throw new Error('bad curve');
+    const p = twoWay();
+    p.main = { frd: { name: 'w165.frd', ...curve.curve } };
+    const r = computeProject(p);
+    expect(r.system!.ways[0]!.source).toBe('model+frd');
+    expect(r.system!.ways[0]!.splice).toBe(300);
   });
 });

@@ -98,6 +98,34 @@ function PanelMesh({
   );
 }
 
+/** A driver seen from the front: frame, cone (or dome) and magnet. */
+function DriverMesh({
+  position,
+  outer,
+  depth,
+}: {
+  position: [number, number, number];
+  outer: number;
+  depth: number;
+}) {
+  return (
+    <group position={position}>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.004]}>
+        <cylinderGeometry args={[outer / 2, outer / 2, 0.008, 48]} />
+        <meshStandardMaterial color={DARK} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -depth * 0.35]}>
+        <coneGeometry args={[outer * 0.42, depth * 0.7, 48, 1, true]} />
+        <meshStandardMaterial color="#555b66" side={2} />
+      </mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -depth + 0.015]}>
+        <cylinderGeometry args={[outer * 0.28, outer * 0.28, 0.03, 32]} />
+        <meshStandardMaterial color="#7b818c" metalness={0.6} roughness={0.4} />
+      </mesh>
+    </group>
+  );
+}
+
 /** Driver, ports and radiators drawn on their faces. */
 function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
   const { hidden, isolated, exploded } = useView();
@@ -114,23 +142,26 @@ function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
   const items = [];
 
   if (frontVisible) {
-    const [x, y] = [layout.driver.x - W / 2, H / 2 - layout.driver.y];
-    items.push(
-      <group key="driver" position={[x, y, frontZ]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.004]}>
-          <cylinderGeometry args={[outer / 2, outer / 2, 0.008, 48]} />
-          <meshStandardMaterial color={DARK} />
-        </mesh>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -depth * 0.35]}>
-          <coneGeometry args={[outer * 0.42, depth * 0.7, 48, 1, true]} />
-          <meshStandardMaterial color="#555b66" side={2} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -depth + 0.015]}>
-          <cylinderGeometry args={[outer * 0.28, outer * 0.28, 0.03, 32]} />
-          <meshStandardMaterial color="#7b818c" metalness={0.6} roughness={0.4} />
-        </mesh>
-      </group>,
-    );
+    const drivers = [
+      { key: 'driver', at: layout.driver, outer, depth },
+      ...(result.fronts ?? []).map((f, i) => ({
+        key: `front${i}`,
+        at: layout.fronts[i]!,
+        outer: f.outer,
+        depth: f.depth,
+      })),
+    ];
+    for (const d of drivers) {
+      if (!d.at) continue;
+      items.push(
+        <DriverMesh
+          key={d.key}
+          position={[d.at.x - W / 2, H / 2 - d.at.y, frontZ]}
+          outer={d.outer}
+          depth={d.depth}
+        />,
+      );
+    }
     if (load.kind === 'vented' && result.portRoutes && result.portGeometry) {
       result.portRoutes.forEach((route, i) => {
         items.push(

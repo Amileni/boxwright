@@ -20,6 +20,7 @@ export type Quantity =
   | 'temperature'
   | 'density'
   | 'level'
+  | 'time'
   | 'ratio';
 
 export interface UnitDef {
@@ -78,6 +79,10 @@ export const UNITS = {
   Tm: { quantity: 'forceFactor', symbol: 'T·m', factor: 1 },
   m_per_s: { quantity: 'speed', symbol: 'm/s', factor: 1 },
   kg_per_m3: { quantity: 'density', symbol: 'kg/m³', factor: 1 },
+
+  // time (SI: s)
+  s: { quantity: 'time', symbol: 's', factor: 1 },
+  ms: { quantity: 'time', symbol: 'ms', factor: 1e-3 },
 
   // level (dB, kept as is)
   dB: { quantity: 'level', symbol: 'dB', factor: 1 },

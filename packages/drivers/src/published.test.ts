@@ -39,8 +39,25 @@ describe('published driver bank', () => {
 
   it('every driver can be simulated', () => {
     for (const { file, driver } of all) {
-      if (driver.kind === 'passive-radiator') continue;
+      if (driver.kind === 'passive-radiator' || driver.kind === 'tweeter') continue;
       expect([file, completeness(driver).missingForSimulation]).toEqual([file, []]);
+    }
+  });
+
+  it('every tweeter has what its model and its mounting need', () => {
+    const tweeters = all.filter((d) => d.driver.kind === 'tweeter');
+    expect(tweeters.length).toBeGreaterThanOrEqual(3);
+    for (const { file, driver } of tweeters) {
+      const has = [
+        driver.ts.fs,
+        driver.ts.qts,
+        driver.ts.re,
+        driver.electrical.sensitivity,
+        driver.mechanical.outerDiameter,
+        driver.mechanical.cutoutDiameter,
+        driver.mechanical.depth,
+      ].every(Boolean);
+      expect([file, has]).toEqual([file, true]);
     }
   });
 

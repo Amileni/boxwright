@@ -41,6 +41,8 @@ export interface Panel {
 export interface BaffleLayout {
   /** Driver centre on the front, from the left and from the top of the box, m. */
   driver: { x: number; y: number };
+  /** Other front drivers, in the order given (top first). */
+  fronts: { x: number; y: number }[];
   ports: { x: number; y: number }[];
   /** Radiator centres on their face, in that face's panel coordinates (u, v). */
   radiators: { u: number; v: number }[];
@@ -50,6 +52,8 @@ export interface LayoutInput {
   box: BoxResult;
   thickness: number;
   driverOuter: number;
+  /** Other front drivers (tweeter, midrange), top first. */
+  fronts?: { outer: number; cutout: number }[];
   /** Driver offset from the automatic position: x to the right, y downwards, m. */
   driverOffset?: { x: number; y: number };
   port?: {
@@ -65,8 +69,18 @@ export function baffleLayout(input: LayoutInput): BaffleLayout {
   const { width: W, height: H, depth: D } = input.box.external;
   const r = input.driverOuter / 2;
   const off = input.driverOffset ?? { x: 0, y: 0 };
-  // Driver in the upper part of the front, port(s) at the bottom.
-  const driver = { x: W / 2 + off.x, y: Math.max(r + 0.02, H * 0.38) + off.y };
+  // Other drivers stacked from the top, the main driver right below them (in
+  // the upper part of the front when alone), port(s) at the bottom.
+  const fronts: { x: number; y: number }[] = [];
+  let bottom = 0.005;
+  for (const d of input.fronts ?? []) {
+    const y = bottom + 0.012 + d.outer / 2;
+    fronts.push({ x: W / 2, y });
+    bottom = y + d.outer / 2;
+  }
+  const first = fronts.length ? bottom + 0.012 + r : Math.max(r + 0.02, H * 0.38);
+  // Ways stay close together (less lobing at the crossover).
+  const driver = { x: W / 2 + off.x, y: first + off.y };
   const ports: { x: number; y: number }[] = [];
   if (input.port) {
     const y = H - Math.max(0.05, input.port.diameter * 1.2);
@@ -84,7 +98,7 @@ export function baffleLayout(input: LayoutInput): BaffleLayout {
       radiators.push(alongU ? { u: fu * k, v: fv / 2 } : { u: fu / 2, v: fv * k });
     }
   }
-  return { driver, ports, radiators };
+  return { driver, fronts, ports, radiators };
 }
 
 /** Panels with their cut sizes and holes. */
@@ -153,6 +167,14 @@ export function boxPanels(
     u: layout.driver.x,
     v: layout.driver.y,
     diameter: input.driverCutout,
+  });
+  (input.fronts ?? []).forEach((d, i) => {
+    panel('front').holes.push({
+      kind: 'driver',
+      u: layout.fronts[i]!.x,
+      v: layout.fronts[i]!.y,
+      diameter: d.cutout,
+    });
   });
   for (const p of layout.ports) {
     panel('front').holes.push({

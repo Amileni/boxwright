@@ -72,6 +72,7 @@ export function stepComplete(id: StepId, project: Project, result: ProjectResult
         result.box.portFit !== 'too-long'
       );
     case 'filters':
+      if ((project.ways ?? []).length) return project.crossover !== undefined && !!result.system;
       return project.filters !== undefined && !!result.selected;
     case 'cutting':
     case 'export':

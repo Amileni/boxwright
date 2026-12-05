@@ -9,6 +9,20 @@ const dims = z.object({
   depth: z.number().positive(),
 });
 
+const curve = z.object({
+  name: z.string(),
+  freq: z.array(z.number().positive()),
+  magnitude: z.array(z.number()),
+  phase: z.array(z.number()).optional(),
+});
+
+const measurements = z.object({
+  frd: curve.optional(),
+  zma: curve.optional(),
+  splice: z.number().positive().optional(),
+  acousticOffset: z.number().optional(),
+});
+
 export const projectSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
@@ -76,6 +90,33 @@ export const projectSchema = z.object({
       ),
       kerf: z.number().min(0).optional(),
       trim: z.number().min(0).optional(),
+    })
+    .optional(),
+  main: measurements.optional(),
+  ways: z
+    .array(
+      measurements.extend({
+        role: z.enum(['mid', 'tweeter']),
+        driver: driverSchema.optional(),
+        chamber: z.number().positive().optional(),
+      }),
+    )
+    .max(2)
+    .optional(),
+  crossover: z
+    .object({
+      mode: z.enum(['active', 'passive']),
+      points: z.array(
+        z.object({
+          freq: z.number().positive().optional(),
+          family: z.enum(['BW', 'LR', 'BE']).optional(),
+          order: z.number().int().min(1).max(4).optional(),
+        }),
+      ),
+      gains: z.array(z.number().nullable()).optional(),
+      inverted: z.array(z.boolean()).optional(),
+      delays: z.array(z.number()).optional(),
+      distance: z.number().positive().optional(),
     })
     .optional(),
   filters: z

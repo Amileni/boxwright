@@ -1,5 +1,5 @@
-import type { Driver } from '@boxwright/drivers';
-import type { LoadKind, Priority } from '@boxwright/engine';
+import type { Curve, Driver } from '@boxwright/drivers';
+import type { FilterFamily, LoadKind, Priority } from '@boxwright/engine';
 import type { Dimensions, Joinery, RadiatorFace } from '@boxwright/geometry';
 
 export type Environment = 'indoor' | 'outdoor';
@@ -101,6 +101,51 @@ export interface FilterChoice {
   coil?: 'air' | 'iron';
 }
 
+/** An FRD or ZMA file imported for one way, kept in the project. */
+export interface ImportedCurve extends Curve {
+  name: string;
+}
+
+/** Measurements and placement of one way (DESIGN.md, section 10.9). */
+export interface WayMeasurements {
+  frd?: ImportedCurve;
+  zma?: ImportedCurve;
+  /** Below this frequency the box simulation replaces the FRD, Hz. */
+  splice?: number;
+  /** Depth of the acoustic centre behind the baffle, m. */
+  acousticOffset?: number;
+}
+
+export type WayRole = 'mid' | 'tweeter';
+
+/** A way added to the main driver: midrange or tweeter, on the front. */
+export interface WayChoice extends WayMeasurements {
+  role: WayRole;
+  driver?: Driver;
+  /** Midrange: closed chamber behind it, m³ (taken from the box). */
+  chamber?: number;
+}
+
+export interface CrossoverPointChoice {
+  freq?: number;
+  family?: FilterFamily;
+  order?: number;
+}
+
+/** Crossover between the ways, low to high (DESIGN.md, section 10.9). */
+export interface CrossoverChoice {
+  mode: 'active' | 'passive';
+  /** One per crossover point, low to high. */
+  points: CrossoverPointChoice[];
+  /** Per way, main first: level, dB. */
+  gains?: (number | null)[];
+  inverted?: boolean[];
+  /** Per way, s. */
+  delays?: number[];
+  /** Listening distance, m. Default 2 m. */
+  distance?: number;
+}
+
 export type CutMethod = 'saw' | 'table' | 'store';
 
 /** Cutting settings (DESIGN.md, section 9). */
@@ -129,4 +174,9 @@ export interface Project {
   enclosure: EnclosureChoice;
   build?: BuildChoice;
   filters?: FilterChoice;
+  /** Measurements of the main driver. */
+  main?: WayMeasurements;
+  /** Other ways: midrange, tweeter (DESIGN.md, section 10.9). */
+  ways?: WayChoice[];
+  crossover?: CrossoverChoice;
 }

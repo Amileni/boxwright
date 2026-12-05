@@ -146,6 +146,7 @@ There is no official public API covering drivers. Do not depend on a single sour
 - **[Request]** Combine woofer, midrange and tweeter (bass is not mandatory) and see the overall result.
 - **[Proposal]** 1, 2 and 3-way configurations.
 - **[Decision]** Active (DSP) and passive crossovers, chosen per project.
+- **[Decision]** Lot 3, first part done (DESIGN.md, section 10.9): 2 and 3 ways, FRD / ZMA per driver joined to the box simulation, minimum phase, active crossover, complex sum at the listening point. Passive crossovers follow.
 - **[Proposal]** Settings: crossover frequencies, slopes, attenuation, polarity, delay (active). Passive: component values, real impedance taken into account, shopping list.
 - **[Proposal]** Complex summation of the ways (magnitude and phase), not a plain dB addition.
 

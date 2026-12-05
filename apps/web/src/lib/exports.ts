@@ -175,6 +175,26 @@ export async function reportPdf(
     }
     if (!filters.passive.parts.length) line('No part needed.', 10);
   }
+  const sys = result.system;
+  if (sys && sys.ways.length > 1) {
+    y -= 8;
+    line(`Active crossover (${sys.ways.length} ways)`, 13, bold);
+    for (const w of sys.ways) {
+      line(w.label, 10, bold);
+      const parts = [
+        w.highPass
+          ? `high-pass ${w.highPass.family}${w.highPass.order * 6} ${Math.round(w.highPass.freq)} Hz`
+          : '',
+        w.lowPass
+          ? `low-pass ${w.lowPass.family}${w.lowPass.order * 6} ${Math.round(w.lowPass.freq)} Hz`
+          : '',
+        `gain ${w.gain.toFixed(1)} dB`,
+        w.inverted ? 'inverted' : 'normal polarity',
+        `delay ${(w.delay * 1000).toFixed(2)} ms`,
+      ];
+      line(parts.filter(Boolean).join(', '), 9);
+    }
+  }
   if (project.filters && project.filters.mode !== 'none') {
     line(
       project.filters.electronics === 'inside'

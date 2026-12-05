@@ -176,7 +176,7 @@ function design(input: FilterInput): FilterResult | undefined {
     const target = shape.map((s) => s + level);
     // Fit on a grid extended to 20 kHz, where the EQ must stay flat.
     const top = freqs.at(-1)!;
-    const ext = logspace(top, 20000, 24).slice(1);
+    const ext = top < 19000 ? logspace(top, 20000, 24).slice(1) : [];
     const pad = (a: number[]) => [...a, ...ext.map(() => a.at(-1)!)];
     const fit = fitEq(
       [...freqs, ...ext],

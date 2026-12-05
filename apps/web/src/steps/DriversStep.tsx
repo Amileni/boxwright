@@ -19,6 +19,7 @@ import { UNITS, fromSI, toSI, type UnitId } from '@boxwright/units';
 import { filterEntries, useLibrary, type LibraryEntry } from '../lib/library.ts';
 import { useApp } from '../lib/store.ts';
 import { useInfluence } from '../components/influence.tsx';
+import { WaysPanel } from '../components/WaysPanel.tsx';
 import { BuildProposals } from '../components/BuildProposals.tsx';
 import { SizeLine } from '../components/SizeLine.tsx';
 
@@ -96,7 +97,7 @@ export function DriversStep({ result }: { result: ProjectResult }) {
 
   const results = useMemo(() => {
     const matches = filterEntries(lib.entries, query, origin, 200).filter(
-      (e) => driverOf(e)?.kind !== 'passive-radiator',
+      (e) => driverOf(e)?.kind !== 'passive-radiator' && driverOf(e)?.kind !== 'tweeter',
     );
     const sized = matches.filter((e) => {
       if (size === 'all') return true;
@@ -446,6 +447,7 @@ export function DriversStep({ result }: { result: ProjectResult }) {
           </ul>
         </section>
       )}
+      {state?.sim && <WaysPanel result={result} />}
     </div>
   );
 }
