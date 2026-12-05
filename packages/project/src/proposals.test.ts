@@ -209,7 +209,7 @@ describe('printed ports and optimisation', () => {
     expect(r.portRoutes!.every((x) => x.fits)).toBe(true);
     const port = r.selected!.load.kind === 'vented' ? r.selected!.load.port : undefined;
     expect(port?.flare).toBeGreaterThan(0);
-    const hole = r.panels!.find((p) => p.id === 'front')!.holes.find((h) => h.kind === 'port')!;
+    const hole = r.panels!.flatMap((p) => p.holes).find((h) => h.kind === 'port')!;
     expect(hole.diameter).toBeCloseTo(r.portRoutes![0]!.baffleHole, 9);
     const mesh = portMesh(r.portRoutes![0]!, r.portGeometry!);
     expect(isWatertight(mesh)).toBe(true);
@@ -429,6 +429,52 @@ describe('three ways and the midrange chamber', () => {
     const r = computeProject(threeWay('tube'));
     expect(r.chamber!.style).toBe('tube');
     expect(r.chamber!.tube!.length).toBeGreaterThan(0.06);
+  });
+});
+
+describe('port position', () => {
+  function vented(face?: 'front' | 'rear' | 'bottom' | 'left' | 'right') {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'bookshelf',
+    };
+    p.driver = byModel('RS150-8');
+    p.load = { kind: 'vented', radiatorFace: 'rear', ...(face ? { portFace: face } : {}) };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    return p;
+  }
+
+  it('picks the face with the fewest bends, the back first among equals', () => {
+    const auto = computeProject(vented());
+    const bends = (face: 'front' | 'rear' | 'bottom' | 'left' | 'right') => {
+      const r = computeProject(vented(face)).portRoutes!;
+      return r.every((x) => x.fits) ? Math.max(...r.map((x) => x.bends)) : 99;
+    };
+    const best = Math.min(...(['rear', 'bottom', 'left', 'right', 'front'] as const).map(bends));
+    expect(Math.max(...auto.portRoutes!.map((x) => x.bends))).toBe(best);
+    expect(auto.portRoutes!.every((x) => x.fits)).toBe(true);
+  });
+
+  it('keeps a forced face and cuts the hole in that panel', () => {
+    for (const face of ['front', 'left', 'bottom'] as const) {
+      const r = computeProject(vented(face));
+      expect(r.layout!.portFace).toBe(face);
+      const panel = r.panels!.find((x) => x.holes.some((h) => h.kind === 'port'))!;
+      expect(panel.id).toBe(face);
+      if (face === 'bottom') expect(r.box!.feetHeight).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps a front port clear of the driver', () => {
+    const r = computeProject(vented('front'));
+    const d = r.layout!.driver;
+    const outer = byModel('RS150-8').mechanical.outerDiameter!.value;
+    for (const p of r.layout!.ports) {
+      expect(Math.hypot(p.u - d.x, p.v - d.y)).toBeGreaterThan(outer / 2);
+    }
   });
 });
 

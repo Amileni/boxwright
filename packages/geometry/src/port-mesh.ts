@@ -238,6 +238,26 @@ export function toStl(mesh: Mesh, name = 'boxwright-port'): ArrayBuffer {
   return buf;
 }
 
+/**
+ * Turn a mesh so that `dir` (the port's first leg, flange first) points up: the
+ * flange lies on the build plate whatever face the port opens on.
+ */
+export function orientUp(mesh: Mesh, dir: Vec3): Mesh {
+  const r = (x: number, y: number, z: number): Vec3 => {
+    if (dir[2] === -1) return [x, -y, -z];
+    if (dir[0] === 1) return [-z, y, x];
+    if (dir[0] === -1) return [z, y, -x];
+    if (dir[1] === 1) return [x, -z, y];
+    if (dir[1] === -1) return [x, z, -y];
+    return [x, y, z];
+  };
+  const positions: number[] = [];
+  for (let i = 0; i < mesh.positions.length; i += 3) {
+    positions.push(...r(mesh.positions[i]!, mesh.positions[i + 1]!, mesh.positions[i + 2]!));
+  }
+  return { positions, indices: mesh.indices };
+}
+
 export interface PrintPart {
   name: string;
   mesh: Mesh;
@@ -260,7 +280,8 @@ export function printParts(
     const b = meshBounds(m);
     return [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
   };
-  const whole = portMesh(route, port, { segments });
+  const up = route.legs[0]!.dir;
+  const whole = orientUp(portMesh(route, port, { segments }), up);
   const wholeSize = size(whole);
   const firstLeg = route.legs[0]!.length;
   const socket = { length: 0.012, clearance: 0.0002 };
@@ -268,8 +289,8 @@ export function printParts(
   if (wholeSize[2] <= buildHeight || route.legs.length < 2 || cut < port.flangeThickness + 0.02) {
     return [{ name: 'port', mesh: whole, size: wholeSize }];
   }
-  const a = portMesh(route, port, { segments, to: cut, socket });
-  const b = portMesh(route, port, { segments, from: cut });
+  const a = orientUp(portMesh(route, port, { segments, to: cut, socket }), up);
+  const b = orientUp(portMesh(route, port, { segments, from: cut }), up);
   return [
     { name: 'port-part-1', mesh: a, size: size(a) },
     { name: 'port-part-2', mesh: b, size: size(b) },

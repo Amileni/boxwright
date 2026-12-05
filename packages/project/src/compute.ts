@@ -33,6 +33,8 @@ import {
   boxPanels,
   planChamber,
   type Chamber,
+  type FaceId,
+  type Obstacle,
   planPortRoute,
   type LayoutInput,
   type PortGeometry,
@@ -216,6 +218,25 @@ export function printedPortGeometry(port: Port, choice: LoadChoice): PortGeometr
   };
 }
 
+/** Store tube: plain, 3 mm wall, flush with the panel; bends are 90° elbows. */
+export function tubePortGeometry(port: Port): PortGeometry {
+  return {
+    throatRadius: port.diameter / 2,
+    flare: port.flare ?? 0,
+    wall: 0.003,
+    flangeWidth: 0,
+    flangeThickness: 0,
+  };
+}
+
+const PORT_MEMO = new Map<
+  string,
+  { input: LayoutInput; layout: BaffleLayout; routes: PortRoute[] }
+>();
+
+/** Faces tried for a port, best first (the radiator's order, then the front). */
+export const PORT_FACE_ORDER: FaceId[] = ['rear', 'bottom', 'left', 'right', 'front'];
+
 /** Sizing options for printed ports: any bore, flared mouths, folds allowed. */
 function portStyleOptions(choice: LoadChoice, vb: number | undefined) {
   if (choice.portStyle !== 'printed') return {};
@@ -333,12 +354,59 @@ export function computeProject(
   result.box = box;
   if (fronts.length)
     result.fronts = fronts.map((f) => ({ outer: f.outerDiameter, depth: f.depth }));
+  // Inside the box: what a port or a radiator must not run into or open onto.
+  const H = box.external.height;
+  const t = thickness;
+  const obstacles = (lay: BaffleLayout): Obstacle[] => {
+    const cyl = (
+      x: number,
+      yTop: number,
+      radius: number,
+      depth: number,
+      label: string,
+    ): Obstacle => ({
+      kind: 'cylinder',
+      from: [x, H - yTop, 0],
+      axis: [0, 0, 1],
+      length: depth,
+      radius,
+      label,
+    });
+    const out: Obstacle[] = [
+      cyl(
+        lay.driver.x,
+        lay.driver.y,
+        (mech.cutoutDiameter?.value ?? 0.09) / 2,
+        mech.depth?.value ?? 0.05,
+        'woofer',
+      ),
+      ...fronts.map((f, i) =>
+        cyl(lay.fronts[i]!.x, lay.fronts[i]!.y, f.cutoutDiameter / 2, f.depth, 'driver'),
+      ),
+    ];
+    const ch = result.chamber;
+    if (ch?.style === 'partition' && ch.height !== undefined && ch.depth !== undefined) {
+      const inner = box.external.depth - t;
+      out.push({
+        kind: 'box',
+        min: [t, H - t - ch.height - t, t],
+        max: [
+          box.external.width - t,
+          H - t,
+          ch.backWall ? Math.min(inner, t + ch.depth + t) : inner,
+        ],
+        label: 'midrange chamber',
+      });
+    } else if (ch?.style === 'tube' && ch.tube && lay.fronts.length) {
+      const mid = lay.fronts.at(-1)!;
+      out.push(cyl(mid.x, mid.y, ch.tube.outer / 2, t + ch.tube.length + 0.003, 'midrange pipe'));
+    }
+    return out;
+  };
+
   layoutInput = {
     ...layoutInput,
     ...(project.enclosure.driverOffset ? { driverOffset: project.enclosure.driverOffset } : {}),
-    ...(load.kind === 'vented'
-      ? { port: { diameter: load.port.diameter, count: load.port.count } }
-      : {}),
     ...(load.kind === 'passive-radiator' && box.radiatorOuterDiameter
       ? {
           radiator: {
@@ -350,34 +418,105 @@ export function computeProject(
       : {}),
   };
   result.layout = baffleLayout(layoutInput);
+  layoutInput = { ...layoutInput, obstacles: obstacles(result.layout) };
+  result.layout = baffleLayout(layoutInput);
 
-  // Printed ports: route each one inside the box (DESIGN.md, section 10.7).
-  if (load.kind === 'vented' && project.load.portStyle === 'printed') {
-    const geometry = printedPortGeometry(load.port, project.load);
-    const routes = result.layout.ports.map((entry) =>
-      planPortRoute({
-        box,
-        thickness,
-        entry,
-        length: load.port.length,
-        port: geometry,
-        ...(result.chamber?.style === 'partition' ? { ceiling: result.chamber.ceiling } : {}),
-        driver: {
-          x: result.layout!.driver.x,
-          y: result.layout!.driver.y,
-          radius: (mech.cutoutDiameter?.value ?? 0.09) / 2,
-          depth: mech.depth?.value ?? 0.05,
-        },
-      }),
-    );
+  // Ports (DESIGN.md, section 10.13): the face with the fewest bends, in the
+  // radiator's order of preference, unless the user picks one.
+  if (load.kind === 'vented') {
+    const geometry =
+      project.load.portStyle === 'printed'
+        ? printedPortGeometry(load.port, project.load)
+        : tubePortGeometry(load.port);
+    const outer =
+      2 * (geometry.throatRadius + geometry.flare + geometry.wall + geometry.flangeWidth);
+    const forced =
+      project.load.portFace && project.load.portFace !== 'auto' ? project.load.portFace : undefined;
+    const faces: FaceId[] = forced ? [forced] : PORT_FACE_ORDER;
+    let pick: { input: LayoutInput; layout: BaffleLayout; routes: PortRoute[] } | undefined;
+    // The search takes tens of milliseconds: keep the last few answers.
+    const key = JSON.stringify([
+      box.external,
+      thickness,
+      layoutInput.obstacles,
+      layoutInput.driverOffset,
+      geometry,
+      load.port.length,
+      load.port.count,
+      faces,
+    ]);
+    pick = PORT_MEMO.get(key);
+    const rank = (routes: PortRoute[]) =>
+      routes.every((r) => r.fits) ? Math.max(...routes.map((r) => r.bends)) : 99;
+    // On each face, a few places to start from: low, centred, high, towards a side.
+    const aims: ([number, number] | undefined)[] = [
+      undefined,
+      [0.5, 0.5],
+      [0.5, 0.4],
+      [0.5, 0.3],
+      [0.5, 0.2],
+      [0.25, 0.75],
+      [0.75, 0.75],
+      [0.25, 0.4],
+      [0.75, 0.4],
+    ];
+    search: for (const face of pick ? [] : faces) {
+      const seen = new Set<string>();
+      for (const aim of aims) {
+        const input: LayoutInput = {
+          ...layoutInput,
+          port: {
+            diameter: load.port.diameter,
+            count: load.port.count,
+            face,
+            outer,
+            ...(aim ? { aim } : {}),
+          },
+        };
+        const lay = baffleLayout(input);
+        const key = JSON.stringify(lay.ports);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const routes = lay.ports.map((entry) =>
+          planPortRoute({
+            box,
+            thickness,
+            face,
+            entry,
+            length: load.port.length,
+            port: geometry,
+            obstacles: input.obstacles ?? [],
+          }),
+        );
+        if (!pick || rank(routes) < rank(pick.routes)) pick = { input, layout: lay, routes };
+        if (rank(routes) === 0) break search;
+      }
+    }
+    PORT_MEMO.set(key, pick!);
+    if (PORT_MEMO.size > 16) PORT_MEMO.delete(PORT_MEMO.keys().next().value!);
+    const { routes } = pick!;
+    layoutInput = {
+      ...pick!.input,
+      port: { ...pick!.input.port!, holeDiameter: routes[0]!.baffleHole },
+    };
+    result.layout = pick!.layout;
     result.portGeometry = geometry;
     result.portRoutes = routes;
     const fits = routes.every((r) => r.fits);
-    box.portFit = fits ? 'straight' : 'too-long';
+    const bends = Math.max(...routes.map((r) => r.bends));
+    box.portFit = !fits ? 'too-long' : bends === 0 ? 'straight' : 'needs-bend';
     box.warnings = box.warnings.filter((w) => !w.startsWith('The port'));
     if (!fits) box.warnings.push(routes.find((r) => !r.fits)!.reason ?? 'The port does not fit.');
-    if (layoutInput.port)
-      layoutInput.port = { ...layoutInput.port, holeDiameter: routes[0]!.baffleHole };
+    const face = result.layout.portFace;
+    if (face === 'bottom') {
+      // Like a radiator underneath: feet high enough for the air to get out.
+      box.feetHeight = Math.max(box.feetHeight ?? 0, outer / 4 + 0.01);
+    }
+    if (face === 'rear') {
+      box.warnings.push(
+        `Rear port: leave at least ${Math.round(Math.max(0.1, 2 * outer) * 100)} cm between the back of the speaker and the wall.`,
+      );
+    }
   }
 
   result.panels = boxPanels({
@@ -467,4 +606,30 @@ export function sizeBox(driver: Driver, load: Load, opts: BoxOptions): BoxResult
     ...(opts.frontDrivers ? { frontDrivers: opts.frontDrivers } : {}),
     ...(opts.density ? { density: opts.density } : {}),
   });
+}
+
+const FACE_NAMES: Record<FaceId, string> = {
+  front: 'the front',
+  rear: 'the back',
+  bottom: 'the bottom',
+  left: 'the left side',
+  right: 'the right side',
+};
+
+/** One line on a port's route: face, bends, and for a store tube what to buy. */
+export function portRouteText(route: PortRoute, style: 'tube' | 'printed' = 'tube'): string {
+  if (!route.fits) return route.reason ?? 'The port does not fit.';
+  const where = `on ${FACE_NAMES[route.face]}`;
+  const shape =
+    route.bends === 0
+      ? 'straight'
+      : `${route.bends === 1 ? 'one 90° bend' : 'two 90° bends'}${route.direction ? ` (${route.kind === 'U' ? 'folds back' : 'turns'} ${route.direction})` : ''}`;
+  const pieces =
+    style === 'tube' && route.bends > 0
+      ? `: cut ${route.legs
+          .filter((l) => l.length > 0.001)
+          .map((l) => `${Math.round(l.length * 1000)}`)
+          .join(' + ')} mm of tube, ${route.bends} elbow${route.bends > 1 ? 's' : ''} 90°`
+      : '';
+  return `${where}, ${shape}${pieces}; ${Math.round(route.clearance * 1000)} mm free in front of the inner mouth.`;
 }

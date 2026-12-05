@@ -8,7 +8,13 @@ import {
 } from '@boxwright/engine';
 import type { RadiatorFace } from '@boxwright/geometry';
 import { useState } from 'react';
-import { optimisePort, radiatorFromDriver, type ProjectResult } from '@boxwright/project';
+import {
+  optimisePort,
+  portRouteText,
+  radiatorFromDriver,
+  type LoadChoice,
+  type ProjectResult,
+} from '@boxwright/project';
 import { material } from '../lib/materials.ts';
 import { PUBLISHED } from '../lib/library.ts';
 import { FormatWarning } from '../components/FormatWarning.tsx';
@@ -379,6 +385,25 @@ function PortOptions({ result }: { result: ProjectResult }) {
           })
         }
       />
+      <SelectField<NonNullable<LoadChoice['portFace']>>
+        label="Port position"
+        node="geometry"
+        value={project.load.portFace ?? 'auto'}
+        options={[
+          { value: 'auto', label: 'Automatic: the face with the fewest bends' },
+          { value: 'rear', label: 'Back' },
+          { value: 'bottom', label: 'Bottom (on feet)' },
+          { value: 'left', label: 'Left side' },
+          { value: 'right', label: 'Right side' },
+          { value: 'front', label: 'Front' },
+        ]}
+        onChange={(v) =>
+          update((p) => {
+            if (v === 'auto') delete p.load.portFace;
+            else p.load.portFace = v;
+          })
+        }
+      />
       {printed && (
         <div className="field-grid">
           <SelectField
@@ -414,9 +439,7 @@ function PortOptions({ result }: { result: ProjectResult }) {
             : ''}
           . Pipe resonance near {portPipeResonance(port).toFixed(0)} Hz.
           {routes?.length
-            ? routes[0]!.fits
-              ? ` Route: ${routes[0]!.kind === 'straight' ? 'straight' : routes[0]!.kind === 'L' ? `one bend, ${routes[0]!.direction}` : `two bends, ${routes[0]!.direction}`}, ${Math.round(routes[0]!.clearance * 1000)} mm free in front of the inner mouth.`
-              : ` ${routes[0]!.reason}`
+            ? ` Port ${portRouteText(routes[0]!, project.load.portStyle ?? 'tube')}`
             : ''}
         </p>
       )}

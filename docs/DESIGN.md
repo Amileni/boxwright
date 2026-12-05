@@ -465,6 +465,20 @@ The box is sized with the chamber's real displacement (air + walls), planned aga
 
 **Assembly.** The PDF gets an "Assembly and sealing" list: glued and sealed joints, sealed cable holes and terminal cup, damping (fill for sealed boxes, walls only for vented and radiator boxes), the chamber (shelf and back wall glued and sealed, or the pipe and its cap), the electronics plate gasket, and the open-back tweeter warning.
 
+### 10.13 Placement on the faces and port routes
+
+**One model for every view.** The front and side drawing of the Enclosure step and the 3D view read the same layout: every driver where it really is (tweeter, midrange, woofer, with the user's offset), the midrange chamber, the port along its route (seen through, on both views), radiators and feet. The side view looks at the right side, front on the left.
+
+**Faces** (`packages/geometry/src/faces.ts`). Face coordinates are those of the panel holes: front and back u = x, v from the top; sides u = z, v from the top; bottom u = x, v = z. `facePoint`, `faceNormal` and `faceAxes` turn them into box coordinates.
+
+**Obstacles.** Inside the box, ports and radiators must keep clear of the drivers (cylinders as wide as their cutout, as deep as the driver), the midrange chamber (the box above its shelf and in front of its back wall) or its pipe.
+
+**Placement** (`placeOnFace`), the same rule for ports and radiators: inside the face's inner area with a 12 mm margin, clear of the drivers on the front, with the back of the item opening into free air (never into the midrange chamber), items lined up along the longer side of the face (or across it when they do not fit), as close as possible to an aim: radiators centred, ports low on the front, back and sides, centred underneath.
+
+**Port route** (`planPortRoute`). From its face inwards, the simplest route that fits: straight, one 90° bend (L), then two (U back towards its face, or Z sideways and on), trying several first-leg lengths; every route keeps clear of walls and obstacles and leaves one mouth diameter of free air (20 mm at least) in front of the inner mouth. Store tubes bend with 90° elbows (the parts list gives the tube lengths to cut), printed ports with their own bends; both are drawn from the same mesh in 3D. Printed parts are turned flange-down for the STL, whatever their face.
+
+**Port face.** Automatic: each face in the radiator's order (back, bottom, sides, then front) and several starting points on it are tried; the route with the fewest bends wins, the earlier face among equals. It can be forced in the Loading step. A port underneath gets feet (a quarter of its outer diameter + 1 cm); a port at the back comes with the distance to keep from the wall.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

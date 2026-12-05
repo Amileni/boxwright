@@ -47,6 +47,8 @@ export interface LoadChoice {
   fb?: number;
   portDiameter?: number;
   portCount?: number;
+  /** Face of the port: automatic (fewest bends) or forced. Default auto. */
+  portFace?: 'auto' | 'front' | 'rear' | 'bottom' | 'left' | 'right';
   /** Store tube (straight, square-cut) or 3D-printed port (flared, folded if needed). */
   portStyle?: 'tube' | 'printed';
   /** Printed ports: mouth round-over radius as a fraction of the bore radius. */

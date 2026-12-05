@@ -1,24 +1,36 @@
+import {
+  faceAxes,
+  faceNormal,
+  facePoint,
+  freeDistance,
+  isClear,
+  type FaceId,
+  type InnerSpace,
+  type Obstacle,
+  type Vec3,
+} from './faces.ts';
 import type { BoxResult } from './rectangular.ts';
 
 /**
- * Route of a round port inside a rectangular box (DESIGN.md, section 10.7).
- *
- * Box coordinates, metres: x across the front from the left, y up from the
- * bottom of the box, z from the front face (0) to the back (D). The port starts
- * on the outside of its flange (z = −flange thickness) and runs along +z.
+ * Route of a round port inside a rectangular box (DESIGN.md, sections 10.7 and
+ * 10.13). The port starts on the outside of its face (flange, if any) and runs
+ * inwards; when it is longer than the room in front of it, it bends: once (L),
+ * twice back towards its face (U), or twice sideways and on (Z). Every route is
+ * checked against the walls and the obstacles (drivers, midrange chamber), and
+ * the inner mouth must keep free air in front of it.
  */
-export type Vec3 = [number, number, number];
-export type RouteKind = 'straight' | 'L' | 'U';
-export type BendDirection = 'up' | 'down' | 'left' | 'right';
+export type { Vec3 } from './faces.ts';
+export type RouteKind = 'straight' | 'L' | 'U' | 'Z';
+export type BendDirection = 'up' | 'down' | 'left' | 'right' | 'u+' | 'u-' | 'v+' | 'v-';
 
 export interface PortGeometry {
   /** Bore radius, m. */
   throatRadius: number;
   /** Round-over radius of both mouths, m (0 = straight tube). */
   flare: number;
-  /** Wall thickness of the printed tube, m. */
+  /** Wall thickness of the tube, m. */
   wall: number;
-  /** Flange on the outside of the baffle: radial width and thickness, m. */
+  /** Flange on the outside of the panel: radial width and thickness, m (0 for a plain tube). */
   flangeWidth: number;
   flangeThickness: number;
 }
@@ -26,15 +38,14 @@ export interface PortGeometry {
 export interface RouteInput {
   box: BoxResult;
   thickness: number;
-  /** Port centre on the front: from the left and from the top of the box, m. */
-  entry: { x: number; y: number };
+  /** Face the port opens on. Default front. */
+  face?: FaceId;
+  /** Port centre on its face, face coordinates (see faces.ts), m. */
+  entry: { u: number; v: number };
   /** Centreline length, flange included, m. */
   length: number;
   port: PortGeometry;
-  /** Driver basket and magnet seen as a cylinder from the front, m. */
-  driver?: { x: number; y: number; radius: number; depth: number };
-  /** Top of the space the port may use, from the bottom of the box (a chamber shelf), m. */
-  ceiling?: number;
+  obstacles?: Obstacle[];
 }
 
 export interface Leg {
@@ -44,7 +55,10 @@ export interface Leg {
 
 export interface PortRoute {
   kind: RouteKind;
+  /** Number of 90° bends. */
+  bends: number;
   fits: boolean;
+  face: FaceId;
   direction?: BendDirection;
   /** Straight legs; consecutive legs are joined by 90° bends of `bendRadius`. */
   legs: Leg[];
@@ -54,21 +68,13 @@ export interface PortRoute {
   mouthDir: Vec3;
   /** Free space in front of the inner mouth, m. */
   clearance: number;
-  /** Diameter of the hole to cut in the baffle, m. */
+  /** Diameter of the hole to cut in the panel, m. */
   baffleHole: number;
   reason?: string;
 }
 
-const DIRS: Record<BendDirection, Vec3> = {
-  up: [0, 1, 0],
-  down: [0, -1, 0],
-  left: [-1, 0, 0],
-  right: [1, 0, 0],
-};
-const Z: Vec3 = [0, 0, 1];
-const BACK: Vec3 = [0, 0, -1];
-
 const add = (a: Vec3, b: Vec3, k = 1): Vec3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const neg = (a: Vec3): Vec3 => [-a[0], -a[1], -a[2]];
 
 /** Points along the centreline, every `step` metres, with their tangent. */
 export function sampleRoute(route: Pick<PortRoute, 'legs' | 'bendRadius' | 'start'>, step = 0.002) {
@@ -107,47 +113,52 @@ export function sampleRoute(route: Pick<PortRoute, 'legs' | 'bendRadius' | 'star
   return out;
 }
 
-/** Plan the simplest route that fits: straight, then one bend (L), then two (U). */
+/** Bend directions in the plane of a face, with the names shown to the user. */
+function bendDirections(face: FaceId): { dir: Vec3; name: BendDirection }[] {
+  const [a, b] = faceAxes(face);
+  const named = (d: Vec3, fallback: BendDirection): BendDirection => {
+    if (d[1] === 1) return 'up';
+    if (d[1] === -1) return 'down';
+    if (d[0] === -1) return 'left';
+    if (d[0] === 1) return 'right';
+    return fallback;
+  };
+  return [
+    { dir: neg(b), name: named(neg(b), 'v-') },
+    { dir: b, name: named(b, 'v+') },
+    { dir: a, name: named(a, 'u+') },
+    { dir: neg(a), name: named(neg(a), 'u-') },
+  ];
+}
+
+/**
+ * Plan the route with the fewest bends that fits: straight, then one bend (L),
+ * then two (U back towards the face, or Z sideways and on); among routes with
+ * as many bends, the one with the most free air in front of the inner mouth.
+ */
 export function planPortRoute(input: RouteInput): PortRoute {
   const { box, thickness: t, port } = input;
-  const { width: W, height: H, depth: D } = box.external;
-  // Inner top of the port's compartment, from the bottom.
-  const top = input.ceiling ?? H - t;
+  const face = input.face ?? 'front';
+  const n = faceNormal(face);
   const ro = port.throatRadius + port.wall;
   const mouthR = port.throatRadius + port.flare;
-  const mouthOuter = mouthR + port.wall;
   const clearanceNeeded = Math.max(2 * mouthR, 0.02);
-  const gap = 0.003;
   const R = 2 * ro; // centreline bend radius: one outer diameter
   const z0 = -port.flangeThickness;
-  const start: Vec3 = [input.entry.x, H - input.entry.y, z0];
+  const start = facePoint(face, box, input.entry.u, input.entry.v, z0);
   const L = input.length;
   const baffleHole = 2 * (flaredOuter(port, port.flangeThickness, L) + 0.0005);
-
-  // Room from the port axis to each inner wall, for a body of radius r.
-  const room = (d: BendDirection, r: number) => {
-    const [x, y] = [start[0], start[1]];
-    if (d === 'up') return top - y - r;
-    if (d === 'down') return y - t - r;
-    if (d === 'left') return x - t - r;
-    return W - t - x - r;
-  };
-  const inner = (z: number) => D - t - z;
+  const space: InnerSpace = { box, thickness: t, obstacles: input.obstacles ?? [] };
+  // Room straight in from the face, for the tube body.
+  const inward = freeDistance(space, facePoint(face, box, input.entry.u, input.entry.v, t), n) + t;
 
   const collides = (route: Pick<PortRoute, 'legs' | 'bendRadius' | 'start'>) => {
-    const dr = input.driver;
-    for (const { p } of sampleRoute(route, 0.005)) {
-      // Inside the box, against the walls.
-      if (p[2] > t) {
-        if (p[0] - ro < t - 1e-9 || p[0] + ro > W - t + 1e-9) return true;
-        if (p[1] - ro < t - 1e-9 || p[1] + ro > top + 1e-9) return true;
-        if (p[2] + ro > D - t + 1e-9) return true;
-      }
-      if (dr) {
-        const dx = p[0] - dr.x;
-        const dy = p[1] - (H - dr.y);
-        if (p[2] < dr.depth + ro && Math.hypot(dx, dy) < dr.radius + ro) return true;
-      }
+    for (const { p, s } of sampleRoute(route, 0.005)) {
+      // Inside the panel the port is in the hole; check from the inner face on.
+      if (s < t - z0 + 0.002) continue;
+      // Near its own face the tube is in its hole; it may not touch that wall
+      // anywhere else (a U coming back), which the mouth clearance checks.
+      if (!isClear(space, p, ro, s < t - z0 + ro + R ? face : undefined)) return true;
     }
     return false;
   };
@@ -156,17 +167,13 @@ export function planPortRoute(input: RouteInput): PortRoute {
     const samples = sampleRoute({ legs, bendRadius: R, start });
     const last = samples.at(-1)!;
     const mouthDir = legs.at(-1)!.dir;
-    // Distance from the mouth to the wall it faces.
-    let clearance: number;
-    if (mouthDir[2] === 1) clearance = inner(last.p[2]);
-    else if (mouthDir[2] === -1) clearance = last.p[2] - t;
-    else if (mouthDir[1] === 1) clearance = top - last.p[1];
-    else if (mouthDir[1] === -1) clearance = last.p[1] - t;
-    else if (mouthDir[0] === -1) clearance = last.p[0] - t;
-    else clearance = W - t - last.p[0];
+    // Only whether there is enough room matters: stop looking a bit beyond.
+    const clearance = freeDistance(space, last.p, mouthDir, 0.002, clearanceNeeded + 0.2);
     const route: PortRoute = {
       kind,
+      bends: legs.length - 1,
       fits: true,
+      face,
       legs,
       bendRadius: R,
       start,
@@ -181,62 +188,84 @@ export function planPortRoute(input: RouteInput): PortRoute {
       route.reason = `Only ${Math.round(clearance * 1000)} mm in front of the inner mouth; ${Math.round(clearanceNeeded * 1000)} mm needed.`;
     } else if (collides(route)) {
       route.fits = false;
-      route.reason = 'The port would hit a wall or the driver.';
+      route.reason = 'The port would hit a wall, a driver or the midrange chamber.';
     }
     return route;
   };
+  const best = (routes: PortRoute[]) =>
+    routes.reduce((a, b) => (b.clearance > a.clearance ? b : a));
 
   // 1. Straight.
-  const straight = make('straight', [{ dir: Z, length: L }]);
+  const straight = make('straight', [{ dir: n, length: L }]);
   if (straight.fits) return straight;
 
-  const candidates: PortRoute[] = [];
-  // Longest first leg that leaves room for the bend before the back wall.
-  const aMax = D - t - gap - R - ro - z0;
-  for (const d of ['up', 'down', 'left', 'right'] as BendDirection[]) {
-    const dir = DIRS[d];
-    // 2. One bend: the first leg as long as possible, shorter when the whole
-    // port is shorter than the depth plus the bend.
-    const a = Math.min(aMax, L - (Math.PI / 2) * R);
-    const b = L - a - (Math.PI / 2) * R;
-    if (a > t - z0 && b >= -1e-9 && room(d, mouthOuter) >= R + b + clearanceNeeded - 1e-9) {
+  // First leg: as long as the room allows before a bend, else shorter.
+  const aMax = inward - z0 - R - ro - 0.003;
+  const firsts = (need: number) =>
+    [aMax, Math.min(aMax, need), ...[0.85, 0.7, 0.55, 0.4, 0.25].map((k) => aMax * k)].filter(
+      (a, i, all) => a > t - z0 + 0.01 && all.indexOf(a) === i,
+    );
+  const dirs = bendDirections(face);
+
+  // 2. One bend.
+  const ls: PortRoute[] = [];
+  for (const { dir, name } of dirs) {
+    for (const a of firsts(L - (Math.PI / 2) * R)) {
+      const b = L - a - (Math.PI / 2) * R;
+      if (b < -1e-9) continue;
       const r = make(
         'L',
         [
-          { dir: Z, length: a },
+          { dir: n, length: a },
           { dir, length: Math.max(0, b) },
         ],
-        d,
+        name,
       );
-      if (r.fits) candidates.push(r);
+      if (r.fits) ls.push(r);
     }
   }
-  if (candidates.length) return best(candidates);
+  if (ls.length) return best(ls);
 
-  for (const d of ['up', 'down', 'left', 'right'] as BendDirection[]) {
-    const dir = DIRS[d];
-    // 3. Two bends, back towards the front; the middle leg takes what the
-    // third cannot without blocking the mouth.
-    const zEnd = aMax + z0; // z of the third leg's start
-    const eMax = zEnd - t - clearanceNeeded;
-    let c = Math.max(0, L - aMax - Math.PI * R - Math.max(0, eMax));
-    const e = L - aMax - Math.PI * R - c;
-    if (e < 0) c = Math.max(0, c + e);
-    const eFinal = L - aMax - Math.PI * R - c;
-    if (eFinal < 0 || aMax <= t - z0) continue;
-    if (room(d, ro) < 2 * R + c - 1e-9) continue;
-    const r = make(
-      'U',
-      [
-        { dir: Z, length: aMax },
-        { dir, length: c },
-        { dir: BACK, length: eFinal },
-      ],
-      d,
-    );
-    if (r.fits) candidates.push(r);
+  // 3. Two bends: back towards the face (U), or sideways then on inwards (Z).
+  const twos: PortRoute[] = [];
+  for (const { dir, name } of dirs) {
+    for (const a of firsts(L)) {
+      const rest = L - a - Math.PI * R;
+      if (rest < 0) continue;
+      // U: the middle leg takes what the last one cannot without blocking the mouth.
+      const eMax = Math.max(0, a + z0 - t - clearanceNeeded);
+      for (const share of [0, 0.5, 1]) {
+        const e = Math.min(eMax, rest * (1 - share));
+        const c = rest - e;
+        if (c < 0) continue;
+        const u = make(
+          'U',
+          [
+            { dir: n, length: a },
+            { dir, length: c },
+            { dir: neg(n), length: e },
+          ],
+          name,
+        );
+        if (u.fits) twos.push(u);
+      }
+      // Z: a short side step, then on inwards.
+      for (const c of [0, rest / 3, rest / 2]) {
+        const e = rest - c;
+        const z = make(
+          'Z',
+          [
+            { dir: n, length: a },
+            { dir, length: c },
+            { dir: n, length: e },
+          ],
+          name,
+        );
+        if (z.fits) twos.push(z);
+      }
+    }
   }
-  if (candidates.length) return best(candidates);
+  if (twos.length) return best(twos);
 
   return {
     ...straight,
@@ -244,10 +273,6 @@ export function planPortRoute(input: RouteInput): PortRoute {
     reason:
       'The port is too long for this box, even folded. Use a larger box, a wider port with a lower air speed limit, or a passive radiator.',
   };
-}
-
-function best(routes: PortRoute[]): PortRoute {
-  return routes.reduce((a, b) => (b.clearance > a.clearance ? b : a));
 }
 
 /** Outer radius of the printed tube at distance s along the centreline. */

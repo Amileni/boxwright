@@ -848,6 +848,23 @@ details > summary {
   fill: var(--muted);
 }
 
+/* Port route inside the box, and its mouth seen edge-on. */
+.box-drawing .port-route polyline {
+  fill: none;
+  stroke: var(--c-vented);
+  stroke-opacity: 0.35;
+  stroke-linejoin: round;
+}
+
+.box-drawing .port-route.bad polyline {
+  stroke: var(--danger);
+}
+
+.box-drawing .port-edge {
+  stroke: var(--text);
+  stroke-width: 0.006;
+}
+
 .box-drawing .dim text {
   fill: var(--muted);
 }

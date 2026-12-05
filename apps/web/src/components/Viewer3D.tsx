@@ -182,31 +182,24 @@ function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
         </mesh>,
       );
     }
-    if (load.kind === 'vented' && result.portRoutes && result.portGeometry) {
+  }
+
+  // Ports, on whatever face they open: the mesh of their real route (store
+  // tube with elbows, or printed and flared), moved with their face when exploded.
+  if (load.kind === 'vented' && result.portRoutes && result.portGeometry) {
+    const panelId = layout.portFace === 'rear' ? 'back' : layout.portFace;
+    const shown = !hidden.includes(panelId) && (!isolated || isolated === panelId);
+    if (shown) {
+      const o = OUTWARD[panelId];
       result.portRoutes.forEach((route, i) => {
         items.push(
           <PrintedPort
-            key={`printed${i}`}
+            key={`port${i}`}
             route={route}
             geometry={result.portGeometry!}
             box={box}
-            gap={gap}
+            offset={[o[0] * gap, o[1] * gap, o[2] * gap]}
           />,
-        );
-      });
-    } else if (load.kind === 'vented') {
-      layout.ports.forEach((p, i) => {
-        const r = load.port.diameter / 2;
-        const len = load.port.length;
-        items.push(
-          <mesh
-            key={`port${i}`}
-            rotation={[Math.PI / 2, 0, 0]}
-            position={[p.x - W / 2, H / 2 - p.y, frontZ - len / 2 + 0.003]}
-          >
-            <cylinderGeometry args={[r + 0.003, r + 0.003, len, 32, 1, true]} />
-            <meshStandardMaterial color={DARK} side={2} />
-          </mesh>,
         );
       });
     }
@@ -270,13 +263,14 @@ function PrintedPort({
   route,
   geometry,
   box,
-  gap,
+  offset,
 }: {
   route: PortRoute;
   geometry: PortGeometry;
   box: BoxResult;
-  gap: number;
+  offset: [number, number, number];
 }) {
+  const [ox, oy, oz] = offset;
   const geo = useMemo(() => {
     const mesh = portMesh(route, geometry, 32);
     const pos = new Float32Array(mesh.positions.length);
@@ -286,7 +280,7 @@ function PrintedPort({
         mesh.positions[i + 1]!,
         mesh.positions[i + 2]!,
       ]);
-      pos.set([x, y, z + gap], i);
+      pos.set([x + ox, y + oy, z + oz], i);
     }
     // Mirroring z flips the winding: swap two vertices of each triangle.
     const idx = mesh.indices.slice();
@@ -296,7 +290,7 @@ function PrintedPort({
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
-  }, [route, geometry, box, gap]);
+  }, [route, geometry, box, ox, oy, oz]);
   useEffect(() => () => geo.dispose(), [geo]);
   return (
     <mesh geometry={geo}>

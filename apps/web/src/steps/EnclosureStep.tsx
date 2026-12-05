@@ -1,5 +1,5 @@
 import type { Dimensions } from '@boxwright/geometry';
-import type { ProjectResult } from '@boxwright/project';
+import { portRouteText, type ProjectResult } from '@boxwright/project';
 import { BoxDrawing } from '../components/BoxDrawing.tsx';
 import { Choice, NumberField, SelectField } from '../components/fields.tsx';
 import { Output } from '../components/influence.tsx';
@@ -197,16 +197,7 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
 
       <Output id="dimensions" className="card dims">
         <div className="dims-grid">
-          <BoxDrawing
-            box={box}
-            driverOuter={result.driver?.driver.mechanical.outerDiameter?.value ?? 0.1}
-            {...(load.kind === 'vented'
-              ? { port: { diameter: load.port.diameter, count: load.port.count } }
-              : {})}
-            {...(load.kind === 'passive-radiator'
-              ? { radiatorFace: project.load.radiatorFace, radiatorCount: load.radiator.count }
-              : {})}
-          />
+          <BoxDrawing result={result} />
           <dl className="facts">
             <dt>Outside (W × H × D)</dt>
             <dd>
@@ -234,14 +225,10 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
                 <dt>Port</dt>
                 <dd className={box.portFit === 'too-long' ? 'danger' : ''}>
                   {result.portRoutes?.[0]
-                    ? result.portRoutes[0].fits
-                      ? `3D-printed, ${result.portRoutes[0].kind === 'straight' ? 'straight' : result.portRoutes[0].kind === 'L' ? 'one bend' : 'two bends'} (STL in Export)`
-                      : '3D-printed, does not fit'
-                    : box.portFit === 'straight'
-                      ? 'fits straight'
-                      : box.portFit === 'needs-bend'
-                        ? 'needs an elbow (or a 3D-printed port)'
-                        : 'does not fit'}
+                    ? `${project.load.portStyle === 'printed' ? '3D-printed (STL in Export), ' : 'Store tube, '}${portRouteText(result.portRoutes[0], project.load.portStyle ?? 'tube')}`
+                    : box.portFit === 'too-long'
+                      ? 'does not fit'
+                      : 'fits'}
                 </dd>
               </>
             )}
