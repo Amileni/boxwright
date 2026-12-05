@@ -294,7 +294,9 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
   const weight = sub.map((f) => (points.some((p) => f > p / 2 && f < p * 2) ? 3 : 1));
   const wsum = weight.reduce((a, b) => a + b, 0) || 1;
   // An L-pad must not drop the load much below the driver's own impedance.
-  const zMin = input.minImpedance ?? 0.9 * Math.min(...subLoad.map((z) => abs(z)));
+  // Never below the speaker's floor (80 % of its rating), nor much below the
+  // driver's own minimum (an L-pad must not load the amplifier more).
+  const zMin = Math.max(input.minImpedance ?? 0, 0.9 * Math.min(...subLoad.map((z) => abs(z))));
 
   const error = (els: NetElement[]) => {
     const { h, zin } = ladderResponse({ elements: els, core: input.core }, sub, subLoad);

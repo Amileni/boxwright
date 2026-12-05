@@ -6,7 +6,7 @@ import {
   type ProjectResult,
 } from '@boxwright/project';
 import type { Priority } from '@boxwright/engine';
-import { Choice, NumberField } from '../components/fields.tsx';
+import { Choice, NumberField, SelectField } from '../components/fields.tsx';
 import { useApp } from '../lib/store.ts';
 
 export function ContextStep({ result }: { result: ProjectResult }) {
@@ -145,6 +145,25 @@ export function ContextStep({ result }: { result: ProjectResult }) {
             onChange={(v) => update((p) => setOrDelete(p.targets, 'maxVolume', v))}
           />
         </div>
+        <SelectField<number>
+          label="Speaker impedance"
+          node="targets"
+          value={t.impedance ?? 0}
+          options={[
+            {
+              value: 0,
+              label: `Same as the main driver${project.driver?.electrical.zNominal ? ` (${project.driver.electrical.zNominal.value} Ω)` : ''}`,
+            },
+            { value: 4, label: '4 Ω' },
+            { value: 6, label: '6 Ω' },
+            { value: 8, label: '8 Ω' },
+          ]}
+          onChange={(v) => update((p) => setOrDelete(p.targets, 'impedance', v || undefined))}
+        />
+        <p className="small muted">
+          With a passive crossover the finished speaker stays at 80 % of it or more (the IEC rule
+          for a rated impedance), so an amplifier rated for it can drive it.
+        </p>
         <Choice<Priority>
           label="Priority"
           node="targets"

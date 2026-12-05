@@ -13,6 +13,8 @@ import {
 import {
   ELECTRONICS_VOLUME,
   crossoverParts,
+  speakerImpedance,
+  targetImpedance,
   pairScore,
   suggestPartners,
   FORMATS,
@@ -430,6 +432,41 @@ describe('three ways and the midrange chamber', () => {
     const r = computeProject(threeWay('tube'));
     expect(r.chamber!.style).toBe('tube');
     expect(r.chamber!.tube!.length).toBeGreaterThan(0.06);
+  });
+});
+
+describe('speaker impedance', () => {
+  function twoWay(woofer: string, tweeter: string, target?: number) {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    if (target) p.targets.impedance = target;
+    p.driver = byModel(woofer);
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel(tweeter) }];
+    p.crossover = { mode: 'passive', points: [] };
+    return { p, r: computeProject(p) };
+  }
+
+  it('keeps a 4 Ω build at 4 Ω, and an 8 Ω build at 8 Ω, through the crossover', () => {
+    for (const [w, t, rating] of [
+      ['PC83-4', 'DC28F-8', 4],
+      ['RS150-8', 'SB26STAC-C000-4', 8],
+    ] as const) {
+      const { p, r } = twoWay(w, t);
+      expect(targetImpedance(p)).toBe(rating);
+      const z = speakerImpedance(p, r)!;
+      expect(z.min).toBeGreaterThan(0.8 * rating - 0.1);
+      expect(z.nominal).toBe(rating);
+    }
+  });
+
+  it('follows the impedance asked for, and says when the woofer cannot reach it', () => {
+    const four = twoWay('RS150-8', 'SB26STAC-C000-4', 4);
+    expect(speakerImpedance(four.p, four.r)!.min).toBeGreaterThan(3.15);
+    const eight = twoWay('PC83-4', 'DC28F-8', 8);
+    expect(eight.r.system!.notes.some((n) => n.includes('cannot make a 8 Ω speaker'))).toBe(true);
+    expect(speakerImpedance(eight.p, eight.r)!.nominal).toBe(4);
   });
 });
 

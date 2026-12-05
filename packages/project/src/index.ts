@@ -12,3 +12,4 @@ export * from './optimise.ts';
 export * from './filters.ts';
 export * from './system.ts';
 export * from './pairing.ts';
+export * from './impedance.ts';

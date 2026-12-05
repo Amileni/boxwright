@@ -1,5 +1,6 @@
 import {
   crossoverParts,
+  speakerImpedance,
   portRouteText,
   type CuttingResult,
   type Project,
@@ -152,6 +153,12 @@ export async function reportPdf(
       `Material: ${material}, ${mm(project.enclosure.thickness ?? 0.018)} mm, ${project.enclosure.joinery ?? 'butt'} joints`,
     );
     if (box.feetHeight) line(`Feet: at least ${mm(box.feetHeight)} mm high`);
+  }
+  const zs = speakerImpedance(project, result);
+  if (zs) {
+    line(
+      `Impedance: ${zs.nominal} ohm nominal (lowest ${zs.min.toFixed(1)} ohm near ${Math.round(zs.minFreq)} Hz)`,
+    );
   }
   if (result.layout && box) {
     line(

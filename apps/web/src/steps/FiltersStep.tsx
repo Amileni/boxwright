@@ -1,6 +1,8 @@
 import { eqText, portPipeResonance, type EqBand } from '@boxwright/engine';
 import {
   DEFAULT_FILTERS,
+  speakerImpedance,
+  targetImpedance,
   ELECTRONICS_VOLUME,
   type FilterChoice,
   type FilterResult,
@@ -62,6 +64,7 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
           filters and their sum at the listening point.
         </p>
         <CrossoverPanel result={result} />
+        <ImpedanceNote result={result} />
         <Electronics
           choice={electronics}
           set={set}
@@ -124,6 +127,7 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
       {mode === 'passive' && choice && <PassiveOptions choice={choice} set={set} />}
 
       {f && <FilterOutput result={result} filters={f} />}
+      {mode && <ImpedanceNote result={result} />}
 
       {mode && <Electronics choice={choice!} set={set} result={result} />}
       <PortNote result={result} highPass={!!f?.digital?.highPass} />
@@ -541,5 +545,38 @@ function PortNote({ result, highPass }: { result: ProjectResult; highPass: boole
         </p>
       )}
     </section>
+  );
+}
+
+/** The finished speaker's impedance against the target (DESIGN.md, section 10.14). */
+function ImpedanceNote({ result }: { result: ProjectResult }) {
+  const project = useApp((s) => s.project);
+  const target = targetImpedance(project);
+  const sys = result.system;
+  if (sys && sys.ways.length > 1 && !sys.totalImpedance) {
+    // Active: one amplifier channel per driver.
+    return (
+      <p className="small">
+        Impedance: each driver on its own amplifier channel,{' '}
+        {sys.ways
+          .map((w) => {
+            const z = w.driver?.driver.electrical.zNominal?.value;
+            return `${w.label.split(':')[0]} ${z ? `${z} Ω` : '?'}`;
+          })
+          .join(', ')}
+        .
+      </p>
+    );
+  }
+  const z = speakerImpedance(project, result);
+  if (!z) return null;
+  const low = target !== undefined && z.min < 0.8 * target - 0.05;
+  return (
+    <p className={low ? 'notice notice-warn small' : 'small'}>
+      Speaker impedance: <strong>{z.nominal} Ω nominal</strong> (lowest {z.min.toFixed(1)} Ω near{' '}
+      {hz(z.minFreq)}){target ? `, target ${target} Ω` : ''}.
+      {low &&
+        ` It falls below ${(0.8 * target!).toFixed(1)} Ω (80 % of ${target} Ω): check that the amplifier accepts it, or pick drivers of higher impedance.`}
+    </p>
   );
 }

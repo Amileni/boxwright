@@ -42,6 +42,7 @@ import type { BaffleLayout, BoxResult, Chamber } from '@boxwright/geometry';
 import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
+import { targetImpedance } from './impedance.ts';
 import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
 
 /**
@@ -325,6 +326,7 @@ export function computeSystem(input: SystemInput): SystemResult | undefined {
     project.ways,
     project.crossover,
     project.filters?.placement,
+    project.targets.impedance,
     input.main.driver.id,
     input.mainSpl,
     input.box.external,
@@ -424,6 +426,18 @@ function system(input: SystemInput): SystemResult | undefined {
     }
   }
   const passive = choice.mode === 'passive';
+  // Floor of the finished speaker: 80 % of its rated impedance (IEC 60268-5).
+  const zTarget = targetImpedance(project);
+  // A passive network cannot raise the woofer's impedance without burning power
+  // in a series resistor: past what the woofer allows, keep the curve instead.
+  const wooferRating = project.driver?.electrical.zNominal?.value;
+  let zFloor = zTarget ? 0.8 * zTarget : undefined;
+  if (passive && zTarget && wooferRating && zTarget > wooferRating) {
+    zFloor = 0.8 * wooferRating;
+    notes.push(
+      `A ${wooferRating} Ω woofer cannot make a ${zTarget} Ω speaker with a passive crossover (only a series resistor would, wasting power): the crossover keeps ${wooferRating} Ω. Pick ${zTarget} Ω drivers for a ${zTarget} Ω speaker.`,
+    );
+  }
   const goal: CrossoverGoal = choice.goal ?? 'precision';
   // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
   const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
@@ -573,6 +587,7 @@ function system(input: SystemInput): SystemResult | undefined {
         targetLevel: ref + (choice.gains?.[i] ?? 0),
         targetShape: stepPart,
         allowPad: i > 0,
+        ...(zFloor ? { minImpedance: zFloor } : {}),
         core: choice.coil ?? 'air',
         ...(zobel ? { zobel } : {}),
         ...(i === 0 && choice.baffleStep !== false ? { baffleStep: true } : {}),
@@ -619,8 +634,13 @@ function system(input: SystemInput): SystemResult | undefined {
     }
     // Cost goal: the price counts too, in the cheap value series.
     const stock = goal === 'cost' ? CHEAP_STOCK : STOCK;
+    // The speaker as the amplifier sees it must stay above its floor.
+    const branches = full.map((w, i) => ladderResponse(w.network!, freq, loads[i]!).zin);
+    const lowestTotal = () => lowest(parallelImpedance(branches));
     const total = () =>
-      flatness() + costWeight(goal) * full.reduce((s, w) => s + ladderCost(w.network!), 0);
+      flatness() +
+      costWeight(goal) * full.reduce((s, w) => s + ladderCost(w.network!), 0) +
+      (zFloor ? 20 * Math.max(0, zFloor - lowestTotal()) ** 2 : 0);
     let score = total();
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
@@ -638,7 +658,9 @@ function system(input: SystemInput): SystemResult | undefined {
               if (p.kind === 'L') p.core = coilCoreFor(goal, p.value, w.network!.core);
               const r = ladderResponse(w.network!, freq, loads[k]!);
               const prev = w.transfer;
+              const prevZ = branches[k]!;
               w.transfer = r.h;
+              branches[k] = r.zin;
               const sc = total();
               const zOk =
                 lowest(r.zin) >= floors[k]! || lowest(r.zin) >= Math.min(...w.inputImpedance!);
@@ -651,6 +673,7 @@ function system(input: SystemInput): SystemResult | undefined {
                 if (oldCore) p.core = oldCore;
                 else delete p.core;
                 w.transfer = prev!;
+                branches[k] = prevZ;
               }
             }
           }
@@ -725,15 +748,17 @@ function system(input: SystemInput): SystemResult | undefined {
   });
   const out: SystemResult = { ways: full, points, sum, distance, notes, target, level: ref };
   if (totalImpedance) {
-    let at = 0;
+    // Lowest point in the audible band (20 Hz – 20 kHz).
+    let at = freq.findIndex((f) => f >= 20);
     totalImpedance.forEach((z, i) => {
       if (freq[i]! >= 20 && freq[i]! <= 20000 && z < totalImpedance![at]!) at = i;
     });
     out.totalImpedance = totalImpedance;
     out.minImpedance = { value: totalImpedance[at]!, freq: freq[at]! };
-    if (out.minImpedance.value < 3.2) {
+    const floor = zFloor ?? 3.2;
+    if (out.minImpedance.value < floor - 0.05) {
       notes.push(
-        `The impedance falls to ${out.minImpedance.value.toFixed(1)} Ω near ${Math.round(out.minImpedance.freq)} Hz: check that your amplifier accepts it.`,
+        `The speaker falls to ${out.minImpedance.value.toFixed(1)} Ω near ${Math.round(out.minImpedance.freq)} Hz, below ${floor.toFixed(1)} Ω (80 % of ${zTarget ?? 4} Ω): a driver of higher impedance, a higher crossover point or a smaller tweeter pad would help.`,
       );
     }
   }

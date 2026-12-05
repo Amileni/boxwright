@@ -25,6 +25,11 @@ export interface TargetOverrides {
   power?: number;
   maxVolume?: number;
   priority?: Priority;
+  /**
+   * Nominal impedance of the finished speaker, Ω (4, 6, 8…). Default: the main
+   * driver's. A passive crossover keeps the speaker at 80 % of it or more.
+   */
+  impedance?: number;
 }
 
 export interface RealRadiator {

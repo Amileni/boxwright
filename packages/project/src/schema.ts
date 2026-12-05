@@ -42,6 +42,7 @@ export const projectSchema = z.object({
     power: z.number().positive().optional(),
     maxVolume: z.number().positive().optional(),
     priority: z.enum(['extension', 'output', 'compact']).optional(),
+    impedance: z.number().positive().optional(),
   }),
   driver: driverSchema.optional(),
   load: z.object({

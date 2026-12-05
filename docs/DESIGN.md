@@ -460,6 +460,14 @@ Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the
 
 **Drawing.** One schematic for the whole speaker: the amplifier's + and − on the left, each way a branch in parallel, parts with their usual symbols (resistor zigzag, coil loops, capacitor plates; a coil ∥ resistor cell as two branches), each driver with its polarity. One parts list numbered across the speaker, with price per part and the total. On the PC83-4 + DC28F-8 build (LR2 at 3 kHz): precision 10 parts, about 27 €, 0.54 dB RMS from the expected curve; cost 9 parts, about 18 €, 0.58 dB.
 
+### 10.14 Impedance of the finished speaker
+
+**Target.** Chosen in the Context step: the main driver's rating (default), or 4, 6 or 8 Ω. IEC 60268-5 lets a rated impedance dip to 80 % of its value, not lower: a 4 Ω speaker stays at 3.2 Ω or more, which an amplifier rated for 4 Ω drives.
+
+**Passive crossovers** keep that floor: each branch is fitted with it (and never below 90 % of its own driver's minimum), and the final pass over the whole speaker penalises any dip of the parallel branches below it. A passive network cannot raise a woofer's impedance without burning power in a series resistor: when the target is above the woofer's rating, the crossover keeps the woofer's and says so. On the PC83-4 + DC28F-8 build, the lowest point went from 3.3 Ω to 3.9 Ω (precision) and 4.2 Ω (cost) for the same accuracy; RS150-8 + SB26STAC-C000-4, from 2.4–2.9 Ω to 6.4 Ω (8 Ω rated).
+
+**Report.** The Filters step and the PDF give the rating the finished speaker can carry (the largest of 2, 4, 6, 8, 16 Ω its lowest point allows, 0.05 Ω of tolerance) and where its lowest point is, between 20 Hz and 20 kHz: through the passive crossover, through a single-driver network, or the driver in its box. With an active crossover each driver is on its own amplifier channel, at its own rating.
+
 ### 10.12 Separating the drivers
 
 **What needs a chamber.** A driver with an **open back** (a cone basket, a ribbon) facing the woofer's box is pushed by the woofer's pressure: modulation, distortion, and a response the model does not predict. A **closed back** carries its own chamber. The driver record has `back: 'closed' | 'open'`; unknown, tweeters are assumed closed (most domes; a note says so) and cones open. Two woofers playing the same bass share the box.
