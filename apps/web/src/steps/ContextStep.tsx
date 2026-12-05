@@ -1,4 +1,10 @@
-import { contextTargets, type ProjectResult } from '@boxwright/project';
+import {
+  FORMATS,
+  contextTargets,
+  formatOf,
+  type FormatId,
+  type ProjectResult,
+} from '@boxwright/project';
 import type { Priority } from '@boxwright/engine';
 import { Choice, NumberField } from '../components/fields.tsx';
 import { useApp } from '../lib/store.ts';
@@ -16,6 +22,30 @@ export function ContextStep({ result }: { result: ProjectResult }) {
         Describe where and how the speaker will be used. Boxwright turns this into targets you can
         fine-tune.
       </p>
+
+      <Choice<FormatId>
+        label="Format"
+        node="context"
+        value={c.format}
+        options={FORMATS.map((f) => ({
+          value: f.id,
+          label: f.label,
+          detail: f.volume
+            ? `${volumeRange(f.volume)} · e.g. ${f.examples.join(' to ')}`
+            : f.detail,
+        }))}
+        onChange={(v) =>
+          update((p) => {
+            p.context.format = v;
+            const f = formatOf(v);
+            if (!f) return;
+            // The format also sets the box proportions and the radiator position.
+            p.enclosure.ratios = { ...f.ratios };
+            p.load.radiatorFace = f.radiatorFace;
+            if (p.enclosure.thickness === undefined) p.enclosure.thickness = f.thickness;
+          })
+        }
+      />
 
       <Choice
         label="Environment"
@@ -134,4 +164,9 @@ export function ContextStep({ result }: { result: ProjectResult }) {
 function setOrDelete<T extends object, K extends keyof T>(obj: T, key: K, value: T[K] | undefined) {
   if (value === undefined) delete obj[key];
   else obj[key] = value;
+}
+
+function volumeRange([lo, hi]: [number, number]): string {
+  const l = (v: number) => String(Math.round(v * 1000));
+  return `${l(lo)}–${l(hi)} L`;
 }

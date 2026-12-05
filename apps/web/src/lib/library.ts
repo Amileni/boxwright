@@ -126,7 +126,8 @@ export function filterEntries(
   entries: LibraryEntry[],
   query: string,
   origin: DriverOrigin | 'all',
+  limit = 60,
 ): LibraryEntry[] {
   const pool = origin === 'all' ? entries : entries.filter((e) => e.origin === origin);
-  return search(pool, query, 60);
+  return search(pool, query, limit);
 }

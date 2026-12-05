@@ -4,3 +4,6 @@ export * from './graph.ts';
 export * from './compute.ts';
 export * from './schema.ts';
 export * from './steps.ts';
+export * from './formats.ts';
+export * from './estimate.ts';
+export * from './proposals.ts';

@@ -997,3 +997,84 @@ details > summary {
     flex-direction: column;
   }
 }
+
+/* ---------- Lot 2: formats, size preview, build proposals ---------- */
+.tabs-large .tab {
+  font-size: 0.95rem;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+}
+
+.size-line {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.size-line .badge {
+  margin-left: 6px;
+}
+
+.badge-fit-fits {
+  background: var(--done);
+  color: var(--done-text);
+  border-color: transparent;
+}
+
+.badge-fit-larger {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: transparent;
+}
+
+.result-name {
+  white-space: normal;
+}
+
+.proposal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.proposal {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 4px solid var(--border);
+}
+
+.proposal header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.proposal h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.proposal .button {
+  margin-top: auto;
+}
+
+.proposal.chosen {
+  outline: 2px solid var(--accent);
+}
+
+.thumb {
+  width: 100%;
+  height: 44px;
+  background: var(--surface-2);
+  border-radius: 4px;
+}
+
+.thumb polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}

@@ -1,21 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   PARAM_UNITS,
+  SIZE_CLASSES,
   driverId,
+  sizeClass,
   fromBoxdex,
   importCsv,
   parseDriver,
   type BoxdexCone,
   type Driver,
   type DriverOrigin,
+  type SizeClass,
   type Sourced,
   type TsParam,
 } from '@boxwright/drivers';
-import type { ProjectResult } from '@boxwright/project';
+import { estimateSize, formatOf, type ProjectResult } from '@boxwright/project';
 import { UNITS, fromSI, toSI, type UnitId } from '@boxwright/units';
 import { filterEntries, useLibrary, type LibraryEntry } from '../lib/library.ts';
 import { useApp } from '../lib/store.ts';
 import { useInfluence } from '../components/influence.tsx';
+import { BuildProposals } from '../components/BuildProposals.tsx';
+import { SizeLine } from '../components/SizeLine.tsx';
+
+/** Boxdex drivers fetched per search to show their size. */
+const REMOTE_PREVIEW = 20;
 
 const ORIGIN_LABELS: Record<DriverOrigin, string> = {
   published: 'Curated',
@@ -66,22 +74,82 @@ export function DriversStep({ result }: { result: ProjectResult }) {
   const lib = useLibrary();
   const project = useApp((s) => s.project);
   const update = useApp((s) => s.update);
+  const format = formatOf(project.context.format);
+  const guided = format !== undefined && format.id !== 'any';
+  const [tab, setTab] = useState<'builds' | 'search'>(guided ? 'builds' : 'search');
   const [query, setQuery] = useState('');
   const [origin, setOrigin] = useState<DriverOrigin | 'all'>('all');
+  const [size, setSize] = useState<SizeClass | 'all'>('all');
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [manual, setManual] = useState(false);
+  const [loaded, setLoaded] = useState<Map<string, Driver>>(() => new Map());
+  const inFlight = useRef(new Set<string>());
   const influence = useInfluence('driver');
 
-  const { remoteStatus, loadRemote } = lib;
+  const { remoteStatus, loadRemote, resolve } = lib;
   useEffect(() => {
     if (remoteStatus === 'idle') void loadRemote();
   }, [remoteStatus, loadRemote]);
 
-  const results = useMemo(
-    () => filterEntries(lib.entries, query, origin),
+  const driverOf = useCallback((e: LibraryEntry) => e.driver ?? loaded.get(e.id), [loaded]);
+
+  const results = useMemo(() => {
+    const matches = filterEntries(lib.entries, query, origin, 200).filter(
+      (e) => driverOf(e)?.kind !== 'passive-radiator',
+    );
+    const sized = matches.filter((e) => {
+      if (size === 'all') return true;
+      const d = driverOf(e);
+      return d !== undefined && sizeClass(d) === size;
+    });
+    if (!format?.volume) return sized.slice(0, 60);
+    // Drivers that fit the chosen format first; the others keep the search order.
+    const rank = (e: LibraryEntry) => {
+      const d = driverOf(e);
+      if (!d) return 1;
+      const fit = estimateSize(d, format, result.targets).fit;
+      return fit === 'fits' ? 0 : 1;
+    };
+    return sized
+      .map((e, i) => ({ e, i, r: rank(e) }))
+      .sort((a, b) => a.r - b.r || a.i - b.i)
+      .map((x) => x.e)
+      .slice(0, 60);
+  }, [lib.entries, query, origin, size, driverOf, format, result.targets]);
+
+  // Fetch the first visible Boxdex drivers to show their size (cached, at most 20
+  // per search). Requests are never cancelled: their results are kept.
+  // The preview set depends on the search only, not on what is already loaded,
+  // so loading never pulls more drivers into it.
+  const preview = useMemo(
+    () =>
+      new Set(
+        filterEntries(lib.entries, query, origin, 200)
+          .filter((e) => e.origin === 'remote')
+          .slice(0, REMOTE_PREVIEW)
+          .map((e) => e.id),
+      ),
     [lib.entries, query, origin],
   );
+  useEffect(() => {
+    const todo = lib.entries.filter(
+      (e) => preview.has(e.id) && !loaded.has(e.id) && !inFlight.current.has(e.id),
+    );
+    for (let i = 0; i < todo.length; i += 4) {
+      const batch = todo.slice(i, i + 4);
+      batch.forEach((e) => inFlight.current.add(e.id));
+      void Promise.allSettled(batch.map((e) => resolve(e))).then((got) => {
+        setLoaded((prev) => {
+          const next = new Map(prev);
+          got.forEach((g, k) => {
+            if (g.status === 'fulfilled') next.set(batch[k]!.id, g.value);
+          });
+          return next;
+        });
+      });
+    }
+  }, [lib.entries, preview, loaded, resolve]);
 
   const pick = async (entry: LibraryEntry) => {
     setBusy(entry.id);
@@ -144,100 +212,150 @@ export function DriversStep({ result }: { result: ProjectResult }) {
   };
 
   const state = result.driver;
+  const bank = useMemo(
+    () => lib.entries.flatMap((e) => (e.origin !== 'remote' && e.driver ? [e.driver] : [])),
+    [lib.entries],
+  );
 
   return (
     <div className="step-body">
-      <p className="lead">Search the bank by brand and model, or import your driver's data.</p>
+      <div className="tabs tabs-large" role="tablist" aria-label="How to choose">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'builds'}
+          className={tab === 'builds' ? 'tab active' : 'tab'}
+          onClick={() => setTab('builds')}
+        >
+          Suggested builds
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'search'}
+          className={tab === 'search' ? 'tab active' : 'tab'}
+          onClick={() => setTab('search')}
+        >
+          I know my driver
+        </button>
+      </div>
 
-      <div className="picker" {...influence}>
-        <div className="picker-bar">
-          <input
-            type="search"
-            className="search"
-            placeholder="e.g. Dayton RS180, SB17NRX, Audax…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label="Search drivers"
-          />
-          <div className="chips" role="group" aria-label="Source">
-            {(['all', 'published', 'remote', 'local'] as const).map((o) => (
+      {tab === 'builds' && <BuildProposals bank={bank} result={result} />}
+
+      {tab === 'search' && (
+        <div className="picker" {...influence}>
+          <p className="lead">Search the bank by brand and model, or import your driver's data.</p>
+          <div className="picker-bar">
+            <input
+              type="search"
+              className="search"
+              placeholder="e.g. Dayton RS180, SB17NRX, Audax…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search drivers"
+            />
+            <div className="chips" role="group" aria-label="Source">
+              {(['all', 'published', 'remote', 'local'] as const).map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  className={origin === o ? 'chip active' : 'chip'}
+                  aria-pressed={origin === o}
+                  onClick={() => setOrigin(o)}
+                >
+                  {o === 'all' ? 'All' : ORIGIN_LABELS[o]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="chips" role="group" aria-label="Driver size">
+            {(['all', ...SIZE_CLASSES.map((c) => c.id)] as const).map((c) => (
               <button
-                key={o}
+                key={c}
                 type="button"
-                className={origin === o ? 'chip active' : 'chip'}
-                aria-pressed={origin === o}
-                onClick={() => setOrigin(o)}
+                className={size === c ? 'chip active' : 'chip'}
+                aria-pressed={size === c}
+                onClick={() => setSize(c)}
               >
-                {o === 'all' ? 'All' : ORIGIN_LABELS[o]}
+                {c === 'all' ? 'Any size' : SIZE_CLASSES.find((x) => x.id === c)!.label}
               </button>
             ))}
           </div>
+
+          <p className="muted small">
+            {lib.remoteStatus === 'loading' && 'Loading the Boxdex index…'}
+            {lib.remoteStatus === 'ready' &&
+              `${lib.entries.filter((e) => e.origin === 'remote').length.toLocaleString('en')} drivers from Boxdex (open data, CC0) · `}
+            {lib.remoteStatus === 'error' && (
+              <>
+                Boxdex unavailable ({lib.remoteError}).{' '}
+                <button type="button" className="link" onClick={() => void lib.loadRemote()}>
+                  Retry
+                </button>{' '}
+                ·{' '}
+              </>
+            )}
+            {`${bank.filter((d) => d.kind !== 'passive-radiator').length} curated or imported`}
+            {format?.volume && ` · sizes for ${format.label.toLowerCase()} boxes`}
+          </p>
+
+          <ul className="results" aria-label="Drivers">
+            {results.map((e) => {
+              const d = driverOf(e);
+              const est = d ? estimateSize(d, format, result.targets) : undefined;
+              const waiting = !d && e.origin === 'remote' && preview.has(e.id);
+              return (
+                <li key={`${e.origin}:${e.id}`}>
+                  <button
+                    type="button"
+                    className={project.driver?.id === e.id ? 'result selected' : 'result'}
+                    onClick={() => void pick(e)}
+                    disabled={busy !== undefined}
+                  >
+                    <span className="result-name">
+                      <strong>{e.brand}</strong> {e.model}
+                      <SizeLine estimate={est} format={format} waiting={waiting} />
+                    </span>
+                    {e.impedance !== undefined && <span className="muted">{e.impedance} Ω</span>}
+                    <span className={`badge badge-${e.origin}`}>{ORIGIN_LABELS[e.origin]}</span>
+                    {busy === e.id && <span className="muted">loading…</span>}
+                  </button>
+                </li>
+              );
+            })}
+            {!results.length && (
+              <li className="muted">
+                No match. Try fewer letters, another size, or import the data below.
+              </li>
+            )}
+          </ul>
+
+          <div className="picker-actions">
+            <label className="button">
+              Import .json / .csv
+              <input
+                type="file"
+                accept=".json,.csv"
+                multiple
+                hidden
+                onChange={(e) => void onFiles(e.target.files)}
+              />
+            </label>
+            <button type="button" className="button" onClick={() => setManual((m) => !m)}>
+              {manual ? 'Close manual entry' : 'Enter manually'}
+            </button>
+            <a
+              className="link small"
+              href="https://github.com/Amileni/boxwright/tree/main/data/examples"
+            >
+              File formats
+            </a>
+          </div>
+          {message && <p className="notice">{message}</p>}
         </div>
+      )}
 
-        <p className="muted small">
-          {lib.remoteStatus === 'loading' && 'Loading the Boxdex index…'}
-          {lib.remoteStatus === 'ready' &&
-            `${lib.entries.filter((e) => e.origin === 'remote').length.toLocaleString('en')} drivers from Boxdex (open data, CC0) · `}
-          {lib.remoteStatus === 'error' && (
-            <>
-              Boxdex unavailable ({lib.remoteError}).{' '}
-              <button type="button" className="link" onClick={() => void lib.loadRemote()}>
-                Retry
-              </button>{' '}
-              ·{' '}
-            </>
-          )}
-          {`${lib.entries.filter((e) => e.origin !== 'remote').length} curated or imported`}
-        </p>
-
-        <ul className="results" aria-label="Drivers">
-          {results.map((e) => (
-            <li key={`${e.origin}:${e.id}`}>
-              <button
-                type="button"
-                className={project.driver?.id === e.id ? 'result selected' : 'result'}
-                onClick={() => void pick(e)}
-                disabled={busy !== undefined}
-              >
-                <span className="result-name">
-                  <strong>{e.brand}</strong> {e.model}
-                </span>
-                {e.impedance !== undefined && <span className="muted">{e.impedance} Ω</span>}
-                <span className={`badge badge-${e.origin}`}>{ORIGIN_LABELS[e.origin]}</span>
-                {busy === e.id && <span className="muted">loading…</span>}
-              </button>
-            </li>
-          ))}
-          {!results.length && (
-            <li className="muted">No match. Try fewer letters, or import the data below.</li>
-          )}
-        </ul>
-
-        <div className="picker-actions">
-          <label className="button">
-            Import .json / .csv
-            <input
-              type="file"
-              accept=".json,.csv"
-              multiple
-              hidden
-              onChange={(e) => void onFiles(e.target.files)}
-            />
-          </label>
-          <button type="button" className="button" onClick={() => setManual((m) => !m)}>
-            {manual ? 'Close manual entry' : 'Enter manually'}
-          </button>
-          <a
-            className="link small"
-            href="https://github.com/Amileni/boxwright/tree/main/data/examples"
-          >
-            File formats
-          </a>
-        </div>
-        {message && <p className="notice">{message}</p>}
-      </div>
-
-      {manual && (
+      {manual && tab === 'search' && (
         <ManualEntry
           onSave={async (d) => {
             await lib.addLocal([d]);

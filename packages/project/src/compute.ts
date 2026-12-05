@@ -17,12 +17,18 @@ import {
   sealedForVolume,
   toSimDriver,
   type Candidate,
+  type Load,
   type LoadKind,
   type Recommendation,
   type SimDriver,
   type Targets,
 } from '@boxwright/engine';
-import { sizeRectangularBox, type BoxResult } from '@boxwright/geometry';
+import {
+  sizeRectangularBox,
+  type BoxResult,
+  type Dimensions,
+  type RadiatorFace,
+} from '@boxwright/geometry';
 import { effectiveTargets } from './targets.ts';
 import type { LoadChoice, Project } from './types.ts';
 
@@ -143,15 +149,33 @@ export function computeProject(
     : rec.candidates.find((c) => c.kind === kind)!;
   result.selected = selected;
 
-  const mech = driver.driver.mechanical;
-  const thickness = project.enclosure.thickness ?? 0.018;
   const density = project.enclosure.materialId
     ? densityOf(project.enclosure.materialId)
     : undefined;
-  const load = selected.load;
-  result.box = sizeRectangularBox({
+  result.box = sizeBox(driver.driver, selected.load, {
+    thickness: project.enclosure.thickness ?? 0.018,
+    ratios: project.enclosure.ratios,
+    locked: project.enclosure.locked,
+    face: project.load.radiatorFace,
+    ...(density ? { density } : {}),
+  });
+  return result;
+}
+
+export interface BoxOptions {
+  thickness: number;
+  ratios: Dimensions;
+  locked?: Partial<Dimensions>;
+  face: RadiatorFace;
+  density?: number;
+}
+
+/** Rectangular box for a driver and a load (mechanical data estimated if missing). */
+export function sizeBox(driver: Driver, load: Load, opts: BoxOptions): BoxResult {
+  const mech = estimateMechanical(driver).mechanical;
+  return sizeRectangularBox({
     netVolume: load.vb,
-    thickness,
+    thickness: opts.thickness,
     driver: {
       outerDiameter: mech.outerDiameter?.value ?? 0.1,
       cutoutDiameter: mech.cutoutDiameter?.value ?? 0.09,
@@ -167,13 +191,12 @@ export function computeProject(
             sd: load.radiator.sd,
             count: load.radiator.count,
             ...(load.radiator.xmax !== undefined ? { xmax: load.radiator.xmax } : {}),
-            face: project.load.radiatorFace,
+            face: opts.face,
           },
         }
       : {}),
-    ratios: project.enclosure.ratios,
-    locked: project.enclosure.locked,
-    ...(density ? { density } : {}),
+    ratios: opts.ratios,
+    locked: opts.locked ?? {},
+    ...(opts.density ? { density: opts.density } : {}),
   });
-  return result;
 }

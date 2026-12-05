@@ -56,7 +56,9 @@ export function stepComplete(id: StepId, project: Project, result: ProjectResult
       const roomOk =
         c.environment === 'outdoor' ||
         (c.roomSize !== undefined && (c.roomSize !== 'custom' || !!c.room));
-      return c.environment !== undefined && c.listening !== undefined && roomOk;
+      return (
+        c.environment !== undefined && c.listening !== undefined && c.format !== undefined && roomOk
+      );
     }
     case 'drivers':
       return !!result.driver?.sim;

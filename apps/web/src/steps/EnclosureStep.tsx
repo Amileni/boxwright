@@ -7,6 +7,7 @@ import { hz, litres, mm } from '../lib/format.ts';
 import { MATERIALS, material } from '../lib/materials.ts';
 import { useApp } from '../lib/store.ts';
 import { FACE_OPTIONS } from './LoadingStep.tsx';
+import { FormatWarning } from '../components/FormatWarning.tsx';
 
 const PRESETS: { id: string; label: string; ratios: Dimensions }[] = [
   { id: 'golden', label: 'Golden ratio', ratios: { width: 0.62, height: 1.62, depth: 1 } },
@@ -42,6 +43,7 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
 
   return (
     <div className="step-body">
+      <FormatWarning result={result} />
       <p className="lead">
         Rectangular box sized for {litres(load.vb)} net. The 3D view and cutting plan arrive in lot
         2.

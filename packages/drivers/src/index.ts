@@ -3,6 +3,7 @@ export * from './schema.ts';
 export * from './derive.ts';
 export * from './estimate.ts';
 export * from './search.ts';
+export * from './size.ts';
 export * from './importers/curve.ts';
 export * from './importers/csv.ts';
 export * from './importers/boxdex.ts';

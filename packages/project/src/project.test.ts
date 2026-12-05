@@ -71,7 +71,7 @@ describe('project', () => {
     expect(stepComplete('context', p, r)).toBe(false);
     expect(stepComplete('drivers', p, r)).toBe(false);
 
-    p.context = { environment: 'indoor', roomSize: 'small', listening: 'quiet' };
+    p.context = { environment: 'indoor', roomSize: 'small', listening: 'quiet', format: 'any' };
     p.driver = w165();
     r = computeProject(p);
     expect(stepComplete('context', p, r)).toBe(true);

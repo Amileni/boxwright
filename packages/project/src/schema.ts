@@ -20,6 +20,7 @@ export const projectSchema = z.object({
     roomSize: z.enum(['small', 'large', 'custom']).optional(),
     room: dims.optional(),
     listening: z.enum(['quiet', 'party']).optional(),
+    format: z.enum(['portable', 'bookshelf', 'floor', 'party', 'subwoofer', 'any']).optional(),
   }),
   targets: z.object({
     fLow: z.number().positive().optional(),
@@ -45,6 +46,7 @@ export const projectSchema = z.object({
         qms: z.number().positive(),
         xmax: z.number().positive().optional(),
         label: z.string().optional(),
+        id: z.string().optional(),
       })
       .optional(),
   }),

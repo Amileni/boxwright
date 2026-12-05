@@ -5,6 +5,7 @@ import type { Dimensions, RadiatorFace } from '@boxwright/geometry';
 export type Environment = 'indoor' | 'outdoor';
 export type RoomSize = 'small' | 'large' | 'custom';
 export type Listening = 'quiet' | 'party';
+export type FormatId = 'portable' | 'bookshelf' | 'floor' | 'party' | 'subwoofer' | 'any';
 
 /** Usage context (spec 2.1). Fields stay undefined until the user picks them. */
 export interface Context {
@@ -13,6 +14,8 @@ export interface Context {
   /** Room dimensions when roomSize is "custom", m. */
   room?: Dimensions;
   listening?: Listening;
+  /** Speaker format, chosen before the driver (DESIGN.md, section 10.5). */
+  format?: FormatId;
 }
 
 /** Targets derived from the context; every field can be overridden. */
@@ -31,6 +34,8 @@ export interface RealRadiator {
   qms: number;
   xmax?: number;
   label?: string;
+  /** Id of the radiator in the bank, when picked from it. */
+  id?: string;
 }
 
 export interface LoadChoice {

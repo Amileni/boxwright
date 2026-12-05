@@ -1,4 +1,5 @@
 import type { Targets } from '@boxwright/engine';
+import { formatOf } from './formats.ts';
 import type { Context, TargetOverrides } from './types.ts';
 
 /**
@@ -18,14 +19,19 @@ export function contextTargets(context: Context): Targets {
   }
   const large = outdoor || volume > 50;
 
+  const format = formatOf(context.format);
+  const portable = format?.id === 'portable';
+
   const targets: Targets = {
-    fLow: party ? 40 : large ? 40 : 50,
+    fLow: format?.fLow ?? (party ? 40 : large ? 40 : 50),
     // Level at the listening position.
-    spl: (party ? 102 : 90) + (outdoor ? 3 : 0) + (large ? 2 : 0),
-    power: party ? 100 : 30,
-    maxVolume: large ? 0.08 : 0.03,
-    priority: party ? 'output' : 'extension',
+    spl: (party ? 102 : 90) + (outdoor ? 3 : 0) + (large ? 2 : 0) - (portable ? 6 : 0),
+    power: portable ? (party ? 30 : 10) : party ? 100 : 30,
+    // The format bounds the box; without one, the room size does.
+    maxVolume: format?.volume?.[1] ?? (large ? 0.08 : 0.03),
+    priority: party ? 'output' : (format?.priority ?? 'extension'),
   };
+  if (format?.id === 'any') delete targets.maxVolume;
   return targets;
 }
 

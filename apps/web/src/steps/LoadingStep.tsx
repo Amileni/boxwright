@@ -1,7 +1,9 @@
 import { LOAD_LABELS, PORT_DIAMETERS, type Candidate, type LoadKind } from '@boxwright/engine';
 import type { RadiatorFace } from '@boxwright/geometry';
 import { useState } from 'react';
-import type { ProjectResult } from '@boxwright/project';
+import { radiatorFromDriver, type ProjectResult } from '@boxwright/project';
+import { PUBLISHED } from '../lib/library.ts';
+import { FormatWarning } from '../components/FormatWarning.tsx';
 import { Choice, NumberField, SelectField } from '../components/fields.tsx';
 import { Output } from '../components/influence.tsx';
 import { db, hz, litres, mm } from '../lib/format.ts';
@@ -52,6 +54,7 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
 
   return (
     <div className="step-body">
+      <FormatWarning result={result} />
       <Output id="recommendation" className="card recommendation">
         <h2>Recommendation</h2>
         <ul>
@@ -179,7 +182,7 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
                 options={FACE_OPTIONS}
                 onChange={(v) => update((p) => void (p.load.radiatorFace = v))}
               />
-              <RealRadiatorForm />
+              <RadiatorPicker />
             </>
           )}
 
@@ -269,5 +272,43 @@ function RealRadiatorForm() {
         </p>
       )}
     </details>
+  );
+}
+
+const BANK_RADIATORS = PUBLISHED.filter((d) => d.kind === 'passive-radiator');
+
+/** Computed radiator, one from the bank, or custom datasheet values. */
+function RadiatorPicker() {
+  const radiator = useApp((s) => s.project.load.radiator);
+  const update = useApp((s) => s.update);
+  const [custom, setCustom] = useState(radiator !== undefined && radiator.id === undefined);
+  const value = custom ? 'custom' : (radiator?.id ?? 'computed');
+  return (
+    <>
+      <SelectField
+        label="Radiator"
+        node="load"
+        value={value}
+        options={[
+          { value: 'computed', label: 'Computed (ideal, to look for)' },
+          ...BANK_RADIATORS.map((d) => ({
+            value: d.id,
+            label: `${d.brand} ${d.model} (${((d.ts.sd?.value ?? 0) * 1e4).toFixed(0)} cm²)`,
+          })),
+          { value: 'custom', label: 'Other: enter its datasheet values' },
+        ]}
+        onChange={(v) => {
+          setCustom(v === 'custom');
+          if (v === 'custom') return;
+          update((p) => {
+            const d = BANK_RADIATORS.find((x) => x.id === v);
+            const r = d ? radiatorFromDriver(d) : undefined;
+            if (r) p.load.radiator = r;
+            else delete p.load.radiator;
+          });
+        }}
+      />
+      {custom && <RealRadiatorForm />}
+    </>
   );
 }

@@ -23,6 +23,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Small/ }));
     expect(stepButton('Context').className).not.toMatch(/complete/);
     fireEvent.click(screen.getByRole('radio', { name: /Quiet music/ }));
+    expect(stepButton('Context').className).not.toMatch(/complete/);
+    fireEvent.click(screen.getByRole('radio', { name: /^Bookshelf/ }));
     expect(stepButton('Context').className).toMatch(/complete/);
     expect(stepButton('Context').textContent).toMatch(/\(complete\)/);
   });

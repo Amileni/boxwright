@@ -1,0 +1,118 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseDriver, type Driver } from '@boxwright/drivers';
+import {
+  FORMATS,
+  contextTargets,
+  estimateSize,
+  formatOf,
+  proposeBuilds,
+  stepComplete,
+  computeProject,
+  newProject,
+  type FormatId,
+} from './index.ts';
+
+function bank(): Driver[] {
+  const root = new URL('../../../data/drivers/', import.meta.url);
+  return readdirSync(root).flatMap((brand) =>
+    readdirSync(new URL(`${brand}/`, root)).flatMap((file) => {
+      const r = parseDriver(JSON.parse(readFileSync(new URL(`${brand}/${file}`, root), 'utf8')));
+      return r.ok && !r.driver.brand.startsWith('Example') ? [r.driver] : [];
+    }),
+  );
+}
+
+const BANK = bank();
+const byModel = (m: string) => BANK.find((d) => d.model === m)!;
+const targetsFor = (format: FormatId) =>
+  contextTargets({ environment: 'indoor', roomSize: 'small', listening: 'quiet', format });
+
+describe('formats', () => {
+  it('set the volume limit and the bass target', () => {
+    expect(targetsFor('portable').maxVolume).toBe(0.006);
+    expect(targetsFor('portable').priority).toBe('compact');
+    expect(targetsFor('subwoofer').fLow).toBe(30);
+    expect(targetsFor('any').maxVolume).toBeUndefined();
+  });
+
+  it('the context step needs a format', () => {
+    const p = newProject('p');
+    p.context = { environment: 'indoor', roomSize: 'small', listening: 'quiet' };
+    expect(stepComplete('context', p, computeProject(p))).toBe(false);
+    p.context.format = 'bookshelf';
+    expect(stepComplete('context', p, computeProject(p))).toBe(true);
+  });
+});
+
+describe('size estimate before choosing', () => {
+  it('a 3″ driver fits a portable box, a 12″ does not', () => {
+    const portable = formatOf('portable')!;
+    const small = estimateSize(byModel('PC83-8'), portable, targetsFor('portable'));
+    const big = estimateSize(byModel('12PR320 (8 Ω)'), portable, targetsFor('portable'));
+    expect(small.fit).toBe('fits');
+    expect(small.volume![0]).toBeLessThan(0.006);
+    expect(big.fit).toBe('larger');
+    expect(big.external!.height).toBeGreaterThan(0.3);
+  });
+
+  it('judges the driver size too, not only the volume', () => {
+    const est = estimateSize(byModel('UMII12-22'), formatOf('portable')!, targetsFor('portable'));
+    expect(est.fit).toBe('larger');
+    const small = estimateSize(byModel('PC83-8'), formatOf('party')!, targetsFor('party'));
+    expect(small.fit).toBe('smaller');
+  });
+
+  it('is unknown for incomplete data and for radiators', () => {
+    const pr = estimateSize(byModel('ND90-PR'), formatOf('portable')!, targetsFor('portable'));
+    expect(pr.fit).toBe('unknown');
+  });
+});
+
+describe('build proposals', () => {
+  for (const f of FORMATS.filter((x) => x.id !== 'any')) {
+    it(`proposes working builds for ${f.label}`, () => {
+      const t0 = performance.now();
+      const r = proposeBuilds(BANK, f, targetsFor(f.id));
+      const ms = performance.now() - t0;
+      const lines = r.proposals.map(
+        (p) =>
+          `${p.driver.model} ${p.kind}${p.radiator ? ` + ${p.radiatorCount}× ${p.radiator.model}` : ''} ` +
+          `${(p.candidate.load.vb * 1000).toFixed(1)} L F3 ${p.candidate.f3?.toFixed(0)} ` +
+          `${Math.round(p.box.external.width * 100)}×${Math.round(p.box.external.height * 100)}×${Math.round(p.box.external.depth * 100)} cm`,
+      );
+      console.log(
+        `${f.label} (${ms.toFixed(0)} ms, ${r.considered} drivers)\n  ${lines.join('\n  ')}\n  ${r.diagnosis.join(' ')}`,
+      );
+      expect(r.proposals.length).toBeGreaterThan(0);
+      expect(ms).toBeLessThan(3000);
+      for (const p of r.proposals) {
+        expect(p.candidate.load.vb).toBeLessThanOrEqual(f.volume![1] + 1e-9);
+        expect(p.box.portFit).not.toBe('too-long');
+        if (p.displacementRatio !== undefined)
+          expect(p.displacementRatio).toBeGreaterThanOrEqual(1.5);
+      }
+      // At most two builds per driver.
+      const counts = new Map<string, number>();
+      for (const p of r.proposals) counts.set(p.driver.id, (counts.get(p.driver.id) ?? 0) + 1);
+      expect(Math.max(...counts.values())).toBeLessThanOrEqual(2);
+    });
+  }
+
+  it('a proposal applied to a project gives the same design', () => {
+    const f = formatOf('portable')!;
+    const best = proposeBuilds(BANK, f, targetsFor('portable')).proposals[0]!;
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'portable',
+    };
+    p.driver = best.driver;
+    p.load = best.load;
+    const r = computeProject(p);
+    expect(r.selected?.load.vb).toBeCloseTo(best.candidate.load.vb, 9);
+    expect(stepComplete('loading', p, r)).toBe(true);
+  });
+});
