@@ -17,12 +17,24 @@ const COLORS: Record<LoadKind, string> = {
   'passive-radiator': '--c-radiator',
 };
 
+/** The curve the filters aim for. */
+const EXPECTED = (values: number[]): ChartSeries => ({
+  label: 'Expected',
+  values,
+  color: '--text',
+  width: 1.5,
+  dash: [2, 4],
+  faded: true,
+  alpha: 0.7,
+});
+
 /** Woofer, midrange, tweeter (or woofer, tweeter). */
 const WAY_COLORS = ['--c-sealed', '--c-radiator', '--accent'];
 
-type Tab = 'response' | 'impedance' | 'excursion' | 'vent' | 'maxspl' | 'delay';
+type Tab = 'response' | 'filters' | 'impedance' | 'excursion' | 'vent' | 'maxspl' | 'delay';
 const TABS: { id: Tab; label: string; output: OutputId }[] = [
   { id: 'response', label: 'Response', output: 'chart-response' },
+  { id: 'filters', label: 'Filters', output: 'chart-filters' },
   { id: 'impedance', label: 'Impedance', output: 'chart-impedance' },
   { id: 'excursion', label: 'Excursion', output: 'chart-excursion' },
   { id: 'vent', label: 'Port / radiator', output: 'chart-vent' },
@@ -112,6 +124,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
 
   // Multi-way, or one way with its FRD (not while comparing loadings).
   const sys = compare ? undefined : result.system;
+  const hasFilters = !!filters || (!!sys && sys.ways.length > 1);
   const measured = !!sys && sys.ways.every((w) => w.source !== 'model');
   const power = sim.powerRms ? Math.min(result.targets.power, sim.powerRms) : result.targets.power;
   const scale = (r: Response) => voltageForPower(sim, power) / r.voltage;
@@ -173,7 +186,9 @@ export function ChartsPanel({ result, theme, compare }: Props) {
     lines?: { value: number; label: string; color: string }[];
     yRange?: [number, number];
   };
-  switch (tab) {
+  // The Filters tab disappears when there is nothing to show in it.
+  const view: Tab = tab === 'filters' && !hasFilters ? 'response' : tab;
+  switch (view) {
     case 'response': {
       if (sys) {
         const s: ChartSeries[] = [
@@ -185,6 +200,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
           },
         ];
         if (sys.ways.length > 1) {
+          s.push(EXPECTED(sys.target));
           sys.ways.forEach((w, i) =>
             s.push({
               label: w.label.split(':')[0]!,
@@ -193,6 +209,17 @@ export function ChartsPanel({ result, theme, compare }: Props) {
               alpha: 0.85,
               width: 1.25,
               dash: [4, 3],
+            }),
+          );
+          // The drivers as they are, without the crossover.
+          sys.ways.forEach((w, i) =>
+            s.push({
+              label: `${w.label.split(':')[0]!} alone`,
+              values: w.db.map((v) => v + (w.network ? 0 : w.gain)),
+              color: WAY_COLORS[i] ?? '--muted',
+              faded: true,
+              alpha: 0.3,
+              width: 1,
             }),
           );
         } else if (baffle && baffle.length === freq.length) {
@@ -206,19 +233,82 @@ export function ChartsPanel({ result, theme, compare }: Props) {
             dash: [2, 3],
           });
         }
-        const top = Math.max(...s.flatMap((x) => x.values)) + 3;
-        chart = { series: s, yLabel: 'dB SPL (2.83 V, 1 m)', yRange: [top - 45, top] };
+        const top = Math.max(...s.slice(0, 1).flatMap((x) => x.values)) + 6;
+        chart = { series: s, yLabel: 'dB SPL (2.83 V, 1 m)', yRange: [top - 36, top] };
         break;
       }
       // With a box, add the baffle step and edge diffraction (same baffle for all).
       const b = baffle && baffle.length === freq.length ? baffle : undefined;
       const s = series((c) => (b ? c.response.spl.map((v, i) => v + b[i]!) : c.response.spl));
       const top = Math.max(...s.flatMap((x) => x.values)) + 3;
+      if (filters) s.push(EXPECTED(filters.target));
       chart = {
         series: s,
         yLabel: 'dB SPL (2.83 V, 1 m)',
-        yRange: [top - 45, top],
+        // Closer scale with filters, so their effect shows.
+        yRange: filters ? [top - 33, top] : [top - 45, top],
       };
+      break;
+    }
+    case 'filters': {
+      if (sys && sys.ways.length > 1) {
+        // Each way: what the crossover does electrically, what comes out
+        // acoustically, and the slope it should have (0 dB = reference level).
+        const s: ChartSeries[] = [];
+        sys.ways.forEach((w, i) => {
+          const name = w.label.split(':')[0]!;
+          const color = WAY_COLORS[i] ?? '--muted';
+          s.push({ label: `${name}: filter`, values: w.filterDb ?? [], color, width: 1.75 });
+          s.push({
+            label: `${name}: acoustic`,
+            values: sys.sum.ways[i]!.map((v) => v - sys.level),
+            color,
+            width: 1.25,
+            dash: [4, 3],
+          });
+          s.push({
+            label: `${name}: target`,
+            values: (w.targetDb ?? []).map((v) => v - sys.level),
+            color,
+            faded: true,
+            alpha: 0.5,
+            width: 1.25,
+            dash: [1, 3],
+          });
+        });
+        chart = { series: s, yLabel: 'dB (0 = reference level)', yRange: [-36, 12] };
+      } else if (filters) {
+        const raw = selected.response.spl.map((v, i) => v + (baffle?.[i] ?? 0));
+        const [lo, hi] = filters.band;
+        const needed = filters.target.map((t, i) =>
+          freq[i]! >= lo && freq[i]! <= hi ? t - raw[i]! : Number.NaN,
+        );
+        const shown = [...filters.gain, ...needed.filter(Number.isFinite)];
+        chart = {
+          series: [
+            // A wide translucent band under the filter: where they overlap, the
+            // filter does what is needed.
+            {
+              label: 'Correction needed',
+              values: needed,
+              color: '--accent',
+              faded: true,
+              alpha: 0.3,
+              width: 9,
+            },
+            {
+              label: filters.mode === 'digital' ? 'DSP EQ' : 'Network',
+              values: filters.gain,
+              color: COLORS[selected.kind],
+              width: 2,
+            },
+          ],
+          yLabel: 'dB',
+          yRange: [Math.min(-12, ...shown) - 2, Math.max(6, ...shown) + 2],
+        };
+      } else {
+        chart = { series: [], yLabel: '' };
+      }
       break;
     }
     case 'impedance':
@@ -334,17 +424,17 @@ export function ChartsPanel({ result, theme, compare }: Props) {
       break;
   }
 
-  const activeOutput = TABS.find((t) => t.id === tab)!.output;
+  const activeOutput = TABS.find((t) => t.id === view)!.output;
   return (
     <div className="charts">
       <div className="tabs" role="tablist">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.id !== 'filters' || hasFilters).map((t) => (
           <Output key={t.id} id={t.output} className="tab-wrap">
             <button
               type="button"
               role="tab"
-              aria-selected={tab === t.id}
-              className={tab === t.id ? 'tab active' : 'tab'}
+              aria-selected={view === t.id}
+              className={view === t.id ? 'tab active' : 'tab'}
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -366,7 +456,11 @@ export function ChartsPanel({ result, theme, compare }: Props) {
             theme={theme}
           />
         ) : (
-          <p className="muted chart-empty">A sealed box has no port or radiator.</p>
+          <p className="muted chart-empty">
+            {view === 'filters'
+              ? 'No filters yet: choose them in the Filters step.'
+              : 'A sealed box has no port or radiator.'}
+          </p>
         )}
       </Output>
       <p className="reliability">

@@ -22,6 +22,7 @@ const NODE_LABELS: Record<GraphNode, string> = {
 
 const OUTPUT_LABELS: Record<OutputId, string> = {
   'chart-response': 'response',
+  'chart-filters': 'filters',
   'chart-impedance': 'impedance',
   'chart-excursion': 'excursion',
   'chart-vent': 'port / radiator',

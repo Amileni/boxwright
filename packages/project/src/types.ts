@@ -148,6 +148,8 @@ export interface CrossoverChoice {
   coil?: 'air' | 'iron';
   /** Passive: Zobel across the woofer. Default on. */
   zobel?: boolean;
+  /** Active: EQ the woofer's baffle step in the DSP. Default on. */
+  baffleEq?: boolean;
   /** Passive: baffle step cell on the woofer. Default on. */
   baffleStep?: boolean;
 }

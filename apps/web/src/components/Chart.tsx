@@ -41,6 +41,9 @@ function withAlpha(color: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/** Non-finite values become gaps in the line. */
+const gaps = (values: number[]) => values.map((v) => (Number.isFinite(v) ? v : null));
+
 /** Log-frequency line chart (uPlot). */
 export function Chart({
   freq,
@@ -139,7 +142,7 @@ export function Chart({
         ],
       },
     };
-    const data = [freq, ...series.map((s) => s.values)] as uPlot.AlignedData;
+    const data = [freq, ...series.map((s) => gaps(s.values))] as uPlot.AlignedData;
     const u = new uPlot(opts, data, el);
     plot.current = u;
     const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height }));
@@ -155,7 +158,7 @@ export function Chart({
 
   useEffect(() => {
     extras.current = { lines, shadeFrom };
-    plot.current?.setData([freq, ...series.map((s) => s.values)] as uPlot.AlignedData);
+    plot.current?.setData([freq, ...series.map((s) => gaps(s.values))] as uPlot.AlignedData);
   }, [freq, series, lines, shadeFrom]);
 
   return <div className="chart" ref={host} />;

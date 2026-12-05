@@ -1,4 +1,4 @@
-import { FAMILY_LABELS, FAMILY_ORDERS, type FilterFamily } from '@boxwright/engine';
+import { FAMILY_LABELS, FAMILY_ORDERS, type EqBand, type FilterFamily } from '@boxwright/engine';
 import {
   GRADE_LABELS,
   crossoverParts,
@@ -21,6 +21,16 @@ const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
 
 const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
 
+const EQ_TYPES = {
+  peak: 'peak',
+  lowShelf: 'low shelf',
+  highShelf: 'high shelf',
+  highPass: 'high-pass',
+  lowPass: 'low-pass',
+};
+const eqLabel = (b: EqBand) =>
+  `${EQ_TYPES[b.type]} ${b.freq} Hz, ${b.gain > 0 ? '+' : ''}${b.gain.toFixed(1)} dB, Q ${b.q.toFixed(2)}`;
+
 /** DSP settings per way (active) or the parts list (passive), as text. */
 export function crossoverText(project: Project, sys: SystemResult): string {
   if (sys.ways.some((w) => w.network)) {
@@ -40,6 +50,7 @@ export function crossoverText(project: Project, sys: SystemResult): string {
     lines.push(w.label);
     if (w.highPass) lines.push(`  High-pass: ${filterText(w.highPass)}`);
     if (w.lowPass) lines.push(`  Low-pass: ${filterText(w.lowPass)}`);
+    for (const b of w.eq ?? []) lines.push(`  EQ: ${eqLabel(b)}`);
     lines.push(`  Gain: ${w.gain > 0 ? '+' : ''}${w.gain.toFixed(1)} dB`);
     lines.push(`  Polarity: ${w.inverted ? 'inverted' : 'normal'}`);
     lines.push(`  Delay: ${(w.delay * 1000).toFixed(3)} ms`);
@@ -111,6 +122,45 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           })
         }
       />
+      <Choice<'free' | 'wall'>
+        label="Speaker placement"
+        node="filters"
+        value={project.filters?.placement ?? 'wall'}
+        options={[
+          {
+            value: 'wall',
+            label: 'Near a wall',
+            detail: 'Half the baffle step corrected: the wall gives the rest back',
+          },
+          {
+            value: 'free',
+            label: 'Free-standing',
+            detail: passive
+              ? 'The whole baffle step corrected: costs about 6 dB of sensitivity'
+              : 'The whole baffle step corrected',
+          },
+        ]}
+        onChange={(v) =>
+          update((p) => {
+            p.filters = {
+              ...(p.filters ?? { mode: 'none', electronics: 'outside' }),
+              placement: v,
+            };
+          })
+        }
+      />
+      {!passive && (
+        <SelectField
+          label="Baffle step EQ (woofer)"
+          node="filters"
+          value={choice.baffleEq === false ? 'off' : 'on'}
+          options={[
+            { value: 'on', label: 'On: up to 2 DSP bands bring the woofer to the expected curve' },
+            { value: 'off', label: 'Off' },
+          ]}
+          onChange={(v) => set((c) => void (c.baffleEq = v === 'on'))}
+        />
+      )}
       {passive && (
         <div className="field-grid">
           <SelectField
@@ -223,6 +273,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
               ]
                 .filter(Boolean)
                 .join(', ')}
+              {w.eq?.length ? ` · EQ: ${w.eq.map(eqLabel).join('; ')}` : ''}
               {w.source === 'model'
                 ? ' · curve from the model'
                 : ` · measured FRD${w.splice ? ` above ${hz(w.splice)}` : ''}`}

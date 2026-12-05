@@ -54,6 +54,7 @@ describe('dependency graph', () => {
     expect(affectedOutputs('enclosure').sort()).toEqual(
       [
         'chart-response',
+        'chart-filters',
         'chart-impedance',
         'chart-excursion',
         'cut-plan',

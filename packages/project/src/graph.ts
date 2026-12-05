@@ -41,6 +41,7 @@ export function downstream(node: GraphNode): Set<GraphNode> {
 /** Outputs shown to the user, and the node that produces each. */
 export const OUTPUTS = {
   'chart-response': 'filters',
+  'chart-filters': 'filters',
   'chart-impedance': 'filters',
   'chart-excursion': 'filters',
   'chart-vent': 'response',

@@ -329,6 +329,8 @@ export function computeProject(
       mainSpl: selected.response.spl,
       mainImpedance: selected.response.impedance,
       mainImpedancePhase: selected.response.impedancePhase,
+      ...(selected.f3 ? { mainF3: selected.f3 } : {}),
+      mainOrder: selected.kind === 'sealed' ? 2 : 4,
       freq: selected.response.freq,
       box,
       layout: result.layout,

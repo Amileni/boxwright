@@ -120,6 +120,7 @@ export const projectSchema = z.object({
       coil: z.enum(['air', 'iron']).optional(),
       zobel: z.boolean().optional(),
       baffleStep: z.boolean().optional(),
+      baffleEq: z.boolean().optional(),
     })
     .optional(),
   filters: z

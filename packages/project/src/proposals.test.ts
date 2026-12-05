@@ -376,7 +376,12 @@ describe('passive crossover', () => {
     expect(s.ways[1]!.network!.elements[0]!.parts[0]!.kind).toBe('C');
     const band = s.sum.freq.flatMap((f, i) => (f > 300 && f < 12000 ? [s.sum.db[i]!] : []));
     expect(Math.max(...band) - Math.min(...band)).toBeLessThan(6);
-    expect(s.minImpedance!.value).toBeGreaterThan(2);
+    expect(s.minImpedance!.value).toBeGreaterThan(2.5);
+    // Close to the expected curve, baffle step share and box roll-off included.
+    const dev = s.sum.db.flatMap((v, i) =>
+      s.sum.freq[i]! > 150 && s.sum.freq[i]! < 12000 ? [Math.abs(v - s.target[i]!)] : [],
+    );
+    expect(Math.max(...dev)).toBeLessThan(4.5);
   });
 
   it('defaults to 12 dB/oct, as passive builds usually are', () => {

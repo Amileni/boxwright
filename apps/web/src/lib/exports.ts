@@ -211,6 +211,9 @@ export async function reportPdf(
         `gain ${w.gain.toFixed(1)} dB`,
         w.inverted ? 'inverted' : 'normal polarity',
         `delay ${(w.delay * 1000).toFixed(2)} ms`,
+        ...(w.eq ?? []).map(
+          (b) => `EQ ${b.type} ${b.freq} Hz ${b.gain.toFixed(1)} dB Q ${b.q.toFixed(2)}`,
+        ),
       ];
       line(parts.filter(Boolean).join(', '), 9);
     }

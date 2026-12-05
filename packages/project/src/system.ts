@@ -8,8 +8,15 @@ import {
   parallelImpedance,
   type Complex,
   type ElementRole,
+  type EqBand,
   type Ladder,
   type NetPart,
+  biquad,
+  biquadAt,
+  fitEq,
+  butterworthHighPassDb,
+  filterAt,
+  mul,
   coilResistance,
   STOCK,
   baffleCorrection,
@@ -27,6 +34,7 @@ import {
 import type { BaffleLayout, BoxResult } from '@boxwright/geometry';
 import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
+import { COMPENSATION, baffleStep } from './filters.ts';
 import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
 
 /**
@@ -70,6 +78,12 @@ export interface WayResult {
   transfer?: Complex[];
   /** Impedance the amplifier sees for this way, Ω. */
   inputImpedance?: number[];
+  /** Active: EQ bands of this way (baffle step of the woofer). */
+  eq?: EqBand[];
+  /** Electrical transfer of the crossover for this way, dB (gain included). */
+  filterDb?: number[];
+  /** Acoustic response this way should have, dB. */
+  targetDb?: number[];
 }
 
 export interface SystemResult {
@@ -79,6 +93,10 @@ export interface SystemResult {
   sum: SystemResponse;
   distance: number;
   notes: string[];
+  /** Expected sum: flat at the reference level, with the box roll-off, dB. */
+  target: number[];
+  /** Reference level, dB at 2.83 V / 1 m. */
+  level: number;
   /** Passive: the whole speaker as the amplifier sees it. */
   totalImpedance?: number[];
   minImpedance?: { value: number; freq: number };
@@ -192,6 +210,9 @@ export interface SystemInput {
   mainSpl: number[];
   mainImpedance: number[];
   mainImpedancePhase: number[];
+  /** F3 of the box and the order of its roll-off (2 sealed, 4 vented / radiator). */
+  mainF3?: number;
+  mainOrder?: number;
   freq: number[];
   box: BoxResult;
   layout: BaffleLayout;
@@ -292,6 +313,7 @@ export function computeSystem(input: SystemInput): SystemResult | undefined {
     project.main,
     project.ways,
     project.crossover,
+    project.filters?.placement,
     input.main.driver.id,
     input.mainSpl,
     input.box.external,
@@ -379,14 +401,34 @@ function system(input: SystemInput): SystemResult | undefined {
     };
   });
 
-  // Levels: active, every way matched to the main driver just below the first
-  // point (lower, the baffle step would pull the reference down); passive, to
-  // the main driver's whole passband, which its baffle step cell flattens.
+  // Baffle step: the expected curve keeps the share the placement leaves in
+  // (near a wall, half: the wall gives the rest back), like single-driver filters.
+  const k = COMPENSATION[project.filters?.placement ?? 'wall'];
+  const mainBaffle = baffleCorrection(freq, {
+    width: input.box.external.width,
+    height: input.box.external.height,
+    x: layout.driver.x,
+    y: layout.driver.y,
+    edgeRadius: input.edgeRadius,
+  });
+  const stepPart = baffleStep(freq, mainBaffle).map((s) => (1 - k) * s);
+
+  // Level reference. Active: the woofer just below the first point; the DSP
+  // lifts the bass to it. Passive: a network can only take level away, so the
+  // reference is where the woofer is lowest in its passband, just above the box
+  // roll-off, and everything else comes down to it.
   const f1 = points[0]?.freq ?? 1000;
   const f3 = input.main.sim ? Math.max(150, 3 * input.main.sim.fs) : 200;
+  const lfLo = Math.max(60, 1.5 * (input.mainF3 ?? 50));
+  const lfHi = Math.max(lfLo * 1.5, Math.min(2.5 * lfLo, f1 / 4));
   const ref = passive
-    ? meanOver(freq, main.db, Math.min(f3, f1 / 4), f1 / 1.6)
-    : meanOver(freq, main.db, f1 / 4, f1 / 1.6);
+    ? meanOver(freq, main.db, lfLo, lfHi) - meanOver(freq, stepPart, lfLo, lfHi)
+    : meanOver(freq, main.db, f1 / 4, f1 / 1.6) - meanOver(freq, stepPart, f1 / 4, f1 / 1.6);
+  const lowEnd = (f: number) =>
+    input.mainF3 ? butterworthHighPassDb(f, input.mainF3, input.mainOrder ?? 2) : 0;
+  // The expected sum: flat at the reference, the share of the baffle step the
+  // placement leaves in, and the box roll-off.
+  const expected = freq.map((f, i) => ref + stepPart[i]! + lowEnd(f));
   const listenY = ways.at(-1)!.position.y;
   const full: WayResult[] = ways.map((w, i) => {
     const lo = points[i - 1];
@@ -410,8 +452,10 @@ function system(input: SystemInput): SystemResult | undefined {
     ws.map((w) => ({
       db: w.db,
       phase: w.phase,
-      ...(w.transfer
-        ? { transfer: w.transfer }
+      // Passive: the network replaces the filters. Active: filters, plus the EQ.
+      ...(w.transfer ? { transfer: w.transfer } : {}),
+      ...(w.network
+        ? {}
         : {
             ...(w.highPass ? { highPass: w.highPass } : {}),
             ...(w.lowPass ? { lowPass: w.lowPass } : {}),
@@ -421,6 +465,42 @@ function system(input: SystemInput): SystemResult | undefined {
       delay: w.delay,
       position: { x: 0, y: w.position.y - listenY, z: w.offset },
     }));
+
+  // Active: a DSP corrects the woofer's baffle step (and its bumps) with up to
+  // two EQ bands, fitted to the woofer's target (DESIGN.md, section 10.9).
+  const wantsEq = !passive && choice.baffleEq !== false && full.length > 1;
+  const woofer = full[0]!;
+  if (wantsEq && woofer.lowPass && input.mainF3) {
+    const order = input.mainOrder ?? 2;
+    const target = freq.map((f) => {
+      const lp = filterAt('lp', woofer.lowPass!, f);
+      return (
+        ref +
+        stepPart[freq.indexOf(f)]! +
+        butterworthHighPassDb(f, input.mainF3!, order) +
+        20 * Math.log10(abs(lp))
+      );
+    });
+    const filtered = woofer.db.map((v, i) => {
+      const lp = filterAt('lp', woofer.lowPass!, freq[i]!);
+      return v + 20 * Math.log10(abs(lp));
+    });
+    const lo = 1.5 * input.mainF3;
+    const hi = woofer.lowPass.freq;
+    const fit = fitEq(
+      freq,
+      filtered,
+      target,
+      freq.map((f) => (f >= lo && f <= hi ? 1 : 0)),
+      { bands: 2, maxBoost: 6, fMin: lo, fMax: hi, flatAbove: hi },
+    );
+    if (fit.bands.length && fit.errorAfter < fit.errorBefore - 0.2) {
+      fit.bands.sort((a, b) => a.freq - b.freq);
+      const qs = fit.bands.map((b) => biquad(b));
+      woofer.eq = fit.bands;
+      woofer.transfer = freq.map((f) => qs.reduce((h, q) => mul(h, biquadAt(q, f)), c(1)));
+    }
+  }
 
   let totalImpedance: number[] | undefined;
   if (passive) {
@@ -439,6 +519,8 @@ function system(input: SystemInput): SystemResult | undefined {
         ...(w.highPass ? { highPass: w.highPass } : {}),
         ...(w.lowPass ? { lowPass: w.lowPass } : {}),
         targetLevel: ref + (choice.gains?.[i] ?? 0),
+        targetShape: stepPart,
+        allowPad: i > 0,
         core: choice.coil ?? 'air',
         ...(zobel ? { zobel } : {}),
         ...(i === 0 && choice.baffleStep !== false ? { baffleStep: true } : {}),
@@ -457,15 +539,30 @@ function system(input: SystemInput): SystemResult | undefined {
         notes.push(`${WAY_LABELS[w.id]}: no impedance, import its ZMA.`);
       }
     });
-    // Then the whole speaker: each part may move to a neighbouring stock value
-    // if the sum gets flatter.
+    // Then the whole speaker: polarity first, then each part may move to a
+    // neighbouring stock value if the sum gets closer to the expected curve,
+    // never taking a branch's load below 90 % of its driver's lowest impedance.
     const loads = full.map((w) => complexZ(w.impedance, w.impedancePhase));
+    const floors = loads.map((l) => 0.9 * Math.min(...l.map((z) => abs(z))));
+    const lowest = (zin: Complex[]) =>
+      Math.min(...zin.filter((_, i) => freq[i]! >= 20).map((z) => abs(z)));
     const flatness = () => {
       const s = sumWays(freq, signals(full), choice.distance ?? 2);
-      const band = s.db.filter((_, i) => freq[i]! >= f3 && freq[i]! <= 15000);
-      const m = band.reduce((a, b) => a + b, 0) / (band.length || 1);
-      return Math.sqrt(band.reduce((a, b) => a + (b - m) ** 2, 0) / (band.length || 1));
+      let e = 0;
+      let n = 0;
+      s.db.forEach((v, i) => {
+        if (freq[i]! < f3 || freq[i]! > 15000) return;
+        e += (v - expected[i]!) ** 2;
+        n++;
+      });
+      return Math.sqrt(e / (n || 1));
     };
+    for (let i = 1; i < full.length; i++) {
+      if (choice.inverted?.[i] !== undefined) continue;
+      const before = flatness();
+      full[i]!.inverted = true;
+      if (flatness() >= before) full[i]!.inverted = false;
+    }
     let score = flatness();
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
@@ -483,7 +580,9 @@ function system(input: SystemInput): SystemResult | undefined {
               const prev = w.transfer;
               w.transfer = r.h;
               const sc = flatness();
-              if (sc < score - 1e-4) {
+              const zOk =
+                lowest(r.zin) >= floors[k]! || lowest(r.zin) >= Math.min(...w.inputImpedance!);
+              if (zOk && sc < score - 1e-4) {
                 score = sc;
                 changed = true;
                 w.inputImpedance = r.zin.map((z) => abs(z));
@@ -536,7 +635,33 @@ function system(input: SystemInput): SystemResult | undefined {
       );
     }
   }
-  const out: SystemResult = { ways: full, points, sum, distance, notes };
+  // What the crossover should give: each way's slope at the reference level,
+  // the sum flat down to the box roll-off.
+  const target = expected;
+  full.forEach((w, i) => {
+    const offset = passive ? (choice.gains?.[i] ?? 0) : 0;
+    w.targetDb = freq.map((f) => {
+      let t = c(1);
+      if (w.highPass) t = mul(t, filterAt('hp', w.highPass, f));
+      if (w.lowPass) t = mul(t, filterAt('lp', w.lowPass, f));
+      return (
+        ref +
+        offset +
+        stepPart[freq.indexOf(f)]! +
+        20 * Math.log10(abs(t)) +
+        (i === 0 ? lowEnd(f) : 0)
+      );
+    });
+    w.filterDb = freq.map((f, k) => {
+      let t = w.transfer ? w.transfer[k]! : c(1);
+      if (!w.network) {
+        if (w.highPass) t = mul(t, filterAt('hp', w.highPass, f));
+        if (w.lowPass) t = mul(t, filterAt('lp', w.lowPass, f));
+      }
+      return 20 * Math.log10(abs(t) || 1e-12) + w.gain;
+    });
+  });
+  const out: SystemResult = { ways: full, points, sum, distance, notes, target, level: ref };
   if (totalImpedance) {
     let at = 0;
     totalImpedance.forEach((z, i) => {

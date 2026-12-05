@@ -63,6 +63,12 @@ export interface FilterResult {
   /** Spread around the desired shape in the corrected band, dB. */
   errorBefore: number;
   errorAfter: number;
+  /**
+   * Expected response with the filters, dB on the response grid (baffle
+   * included): flat, the share of the baffle step kept for the placement, the
+   * bass roll-off of the box (or the asked F3).
+   */
+  target: number[];
   /** Band where the filters are fitted, Hz. */
   band: [number, number];
   digital?: DigitalFilters;
@@ -71,10 +77,10 @@ export interface FilterResult {
 }
 
 /** Share of the baffle step to compensate for each placement. */
-const COMPENSATION = { free: 1, wall: 0.5 } as const;
+export const COMPENSATION = { free: 1, wall: 0.5 } as const;
 
 /** Smooth the baffle correction over 1/3 octave, keeping only the step. */
-function baffleStep(freqs: number[], baffle: number[]): number[] {
+export function baffleStep(freqs: number[], baffle: number[]): number[] {
   const step = Math.log(freqs[1]! / freqs[0]!);
   const half = Math.max(1, Math.round(Math.log(2) / 6 / step));
   return baffle.map((_, i) => {
@@ -233,6 +239,7 @@ function design(input: FilterInput): FilterResult | undefined {
       mode: 'digital',
       gain: eq,
       ratio,
+      target,
       errorBefore: spread(
         raw.map((v, i) => v - target[i]!),
         weight,
@@ -320,9 +327,22 @@ function design(input: FilterInput): FilterResult | undefined {
       `The network lowers the treble by about ${loss.toFixed(1)} dB to match the bass: the speaker needs that much more amplifier power for the same level.`,
     );
   }
+  // Expected: the desired shape at the level the network reaches, with the
+  // natural bass roll-off of the box.
+  let lw = 0;
+  let lsum = 0;
+  weight.forEach((w, i) => {
+    lw += w;
+    lsum += w * (raw[i]! + p.db[i]! - desired[i]!);
+  });
+  const level = lsum / (lw || 1);
+  const target = freqs.map(
+    (f, i) => level + desired[i]! + butterworthHighPassDb(f, naturalF3 ?? sim.fs, order),
+  );
   return {
     mode: 'passive',
     gain: p.db,
+    target,
     ratio: p.ratio,
     impedance: p.impedance,
     impedancePhase: p.impedancePhase,

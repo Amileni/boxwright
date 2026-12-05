@@ -97,6 +97,10 @@ export interface PassiveWayInput {
   baffleStep?: boolean;
   /** Lowest frequency the way's fit looks at, Hz (default 60). */
   bandLow?: number;
+  /** Shape added to the target, dB (the share of the baffle step left in). */
+  targetShape?: number[];
+  /** Allow an L-pad (not on a woofer: it would only waste power). Default true. */
+  allowPad?: boolean;
 }
 
 export interface PassiveWay {
@@ -109,11 +113,11 @@ export interface PassiveWay {
 
 /** Target acoustic response of the way, dB. */
 export function wayTarget(input: PassiveWayInput): number[] {
-  return input.freqs.map((f) => {
+  return input.freqs.map((f, i) => {
     let t = c(1);
     if (input.highPass) t = mul(t, filterAt('hp', input.highPass, f));
     if (input.lowPass) t = mul(t, filterAt('lp', input.lowPass, f));
-    return input.targetLevel + 20 * Math.log10(abs(t));
+    return input.targetLevel + 20 * Math.log10(abs(t)) + (input.targetShape?.[i] ?? 0);
   });
 }
 
@@ -233,7 +237,7 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
   const weight = sub.map((f) => (points.some((p) => f > p / 2 && f < p * 2) ? 3 : 1));
   const wsum = weight.reduce((a, b) => a + b, 0) || 1;
   // An L-pad must not drop the load much below the driver's own impedance.
-  const zMin = input.minImpedance ?? 0.8 * Math.min(...subLoad.map((z) => abs(z)));
+  const zMin = input.minImpedance ?? 0.9 * Math.min(...subLoad.map((z) => abs(z)));
 
   const error = (els: NetElement[]) => {
     const { h, zin } = ladderResponse({ elements: els, core: input.core }, sub, subLoad);
@@ -246,7 +250,8 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
       lowest = Math.min(lowest, abs(zin[k]!));
     });
     const dip = Math.max(0, zMin - lowest);
-    return Math.sqrt(s / wsum) + 2 * dip * dip;
+    // An amplifier load under the limit is a hard fault, not a trade-off.
+    return Math.sqrt(s / wsum) + 20 * dip * dip;
   };
 
   // Level the driver has above the target in its band: what a pad must take off.
@@ -264,7 +269,7 @@ export function designPassiveWay(input: PassiveWayInput): PassiveWay {
   const r0 = Math.max(2, abs(input.load[Math.max(0, iRef)]!));
 
   const candidates: NetElement[][] = [];
-  for (const pad of excess > 1 ? [true, false] : [false]) {
+  for (const pad of excess > 1 && input.allowPad !== false ? [true, false] : [false]) {
     for (const scale of [1, 0.7, 1.4]) {
       const els = template(input, pad);
       initialValues(els, input, r0, excess, scale);
