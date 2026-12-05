@@ -10,6 +10,7 @@ import type { OutputId, ProjectResult } from '@boxwright/project';
 import { Chart, type ChartSeries } from './Chart.tsx';
 import { Output } from './influence.tsx';
 import { hz } from '../lib/format.ts';
+import { stableRange } from '../lib/scale.ts';
 
 const COLORS: Record<LoadKind, string> = {
   sealed: '--c-sealed',
@@ -75,6 +76,8 @@ interface Props {
 
 export function ChartsPanel({ result, theme, compare }: Props) {
   const [tab, setTab] = useState<Tab>('response');
+  // Vertical scale shown per chart, kept while the curves still fit it.
+  const [scales, setScales] = useState<Partial<Record<Tab, [number, number]>>>({});
   const sim = result.driver?.sim;
   const selected = result.selected;
 
@@ -424,6 +427,10 @@ export function ChartsPanel({ result, theme, compare }: Props) {
       break;
   }
 
+  const yRange = stableRange(chart.yRange, scales[view], view === 'response');
+  if (yRange && (yRange[0] !== scales[view]?.[0] || yRange[1] !== scales[view]?.[1])) {
+    setScales({ ...scales, [view]: yRange });
+  }
   const activeOutput = TABS.find((t) => t.id === view)!.output;
   return (
     <div className="charts">
@@ -449,7 +456,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
             series={chart.series}
             yLabel={chart.yLabel}
             {...(chart.lines ? { lines: chart.lines } : {})}
-            {...(chart.yRange ? { yRange: chart.yRange } : {})}
+            {...(yRange ? { yRange } : {})}
             {...(result.driver?.pistonLimit && !measured
               ? { shadeFrom: result.driver.pistonLimit }
               : {})}
