@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parseCurve, parseDriver, type Driver } from '@boxwright/drivers';
 import { isWatertight, portMesh } from '@boxwright/geometry';
 import {
+  STOCK,
   STANDARD_CAPACITORS,
   STANDARD_INDUCTORS,
   STANDARD_RESISTORS,
@@ -10,6 +11,7 @@ import {
 } from '@boxwright/engine';
 import {
   ELECTRONICS_VOLUME,
+  crossoverParts,
   pairScore,
   suggestPartners,
   FORMATS,
@@ -345,6 +347,42 @@ describe('multi-way', () => {
     const r = computeProject(p);
     expect(r.system!.ways[0]!.source).toBe('model+frd');
     expect(r.system!.ways[0]!.splice).toBe(300);
+  });
+});
+
+describe('passive crossover', () => {
+  function passive(order: number) {
+    const p = newProject('p');
+    p.context = {
+      environment: 'indoor',
+      roomSize: 'small',
+      listening: 'quiet',
+      format: 'bookshelf',
+    };
+    p.driver = byModel('RS150-8');
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel('SB26STAC-C000-4') }];
+    p.crossover = { mode: 'passive', points: [{ order }] };
+    return p;
+  }
+
+  it('builds a 12 dB/oct network from stock parts with a flat sum', () => {
+    const s = computeProject(passive(2)).system!;
+    const parts = crossoverParts(s);
+    expect(new Set(parts.map((p) => p.ref)).size).toBe(parts.length);
+    for (const p of parts) expect(STOCK[p.part.kind]).toContain(p.part.value);
+    // Woofer: low-pass coil and capacitor (+ Zobel); tweeter: series capacitor first.
+    expect(s.ways[1]!.network!.elements[0]!.parts[0]!.kind).toBe('C');
+    const band = s.sum.freq.flatMap((f, i) => (f > 300 && f < 12000 ? [s.sum.db[i]!] : []));
+    expect(Math.max(...band) - Math.min(...band)).toBeLessThan(6);
+    expect(s.minImpedance!.value).toBeGreaterThan(2);
+  });
+
+  it('defaults to 12 dB/oct, as passive builds usually are', () => {
+    const p = passive(2);
+    p.crossover!.points = [];
+    expect(computeProject(p).system!.points[0]!.order).toBe(2);
   });
 });
 

@@ -144,6 +144,12 @@ export interface CrossoverChoice {
   delays?: number[];
   /** Listening distance, m. Default 2 m. */
   distance?: number;
+  /** Passive: coil core. Default air. */
+  coil?: 'air' | 'iron';
+  /** Passive: Zobel across the woofer. Default on. */
+  zobel?: boolean;
+  /** Passive: baffle step cell on the woofer. Default on. */
+  baffleStep?: boolean;
 }
 
 export type CutMethod = 'saw' | 'table' | 'store';

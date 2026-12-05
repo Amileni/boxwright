@@ -1,5 +1,17 @@
 import { estimateMechanical } from '@boxwright/drivers';
 import {
+  abs,
+  c,
+  designPassiveWay,
+  designZobel,
+  ladderResponse,
+  parallelImpedance,
+  type Complex,
+  type ElementRole,
+  type Ladder,
+  type NetPart,
+  coilResistance,
+  STOCK,
   baffleCorrection,
   meanOver,
   minimumPhase,
@@ -39,6 +51,8 @@ export interface WayResult {
   splice?: number;
   /** Impedance from the ZMA when imported, else simulated, Ω. */
   impedance: number[];
+  /** Degrees (ZMA phase, else minimum phase of the ZMA, else the model). */
+  impedancePhase: number[];
   impedanceSource: 'model' | 'zma';
   /** Acoustic centre depth, m. */
   offset: number;
@@ -49,6 +63,13 @@ export interface WayResult {
   gain: number;
   inverted: boolean;
   delay: number;
+  /** Passive crossover: the network of this way, its transfer and input impedance. */
+  network?: Ladder;
+  /** Fit of the acoustic slope, RMS dB. */
+  networkError?: number;
+  transfer?: Complex[];
+  /** Impedance the amplifier sees for this way, Ω. */
+  inputImpedance?: number[];
 }
 
 export interface SystemResult {
@@ -58,6 +79,9 @@ export interface SystemResult {
   sum: SystemResponse;
   distance: number;
   notes: string[];
+  /** Passive: the whole speaker as the amplifier sees it. */
+  totalImpedance?: number[];
+  minImpedance?: { value: number; freq: number };
 }
 
 export const WAY_LABELS: Record<WayId, string> = {
@@ -96,7 +120,7 @@ function defaultOffset(id: WayId, depth: number | undefined): number {
 export function tweeterModel(
   driver: DriverState['driver'],
   freq: number[],
-): { spl: number[]; impedance: number[] } | undefined {
+): { spl: number[]; impedance: number[]; impedancePhase: number[] } | undefined {
   const ts = driver.ts;
   const sens = driver.electrical.sensitivity;
   if (!ts.fs || !ts.qts || !ts.re || !sens) return undefined;
@@ -109,22 +133,22 @@ export function tweeterModel(
   const qms = ts.qms?.value;
   const qes = ts.qes?.value;
   const le = ts.le?.value ?? 0;
+  const zc = freq.map((f) => {
+    const w = 2 * Math.PI * f;
+    if (!qms || !qes) return [re, w * le] as const;
+    const res = (re * qms) / qes;
+    const d = qms * (f / fs - fs / f);
+    // Re + jωLe + Res / (1 + jd)
+    return [re + res / (1 + d * d), w * le - (res * d) / (1 + d * d)] as const;
+  });
   return {
     spl: freq.map((f) => {
       const x = f / fs;
       const mag = (x * x) / Math.hypot(1 - x * x, x / q);
       return at283 + 20 * Math.log10(mag);
     }),
-    impedance: freq.map((f) => {
-      const w = 2 * Math.PI * f;
-      if (!qms || !qes) return Math.hypot(re, w * le);
-      const res = (re * qms) / qes;
-      const d = qms * (f / fs - fs / f);
-      // Res / (1 + jd)
-      const zr = res / (1 + d * d);
-      const zi = (-res * d) / (1 + d * d);
-      return Math.hypot(re + zr, w * le + zi);
-    }),
+    impedance: zc.map(([a, b]) => Math.hypot(a, b)),
+    impedancePhase: zc.map(([a, b]) => (Math.atan2(b, a) * 180) / Math.PI),
   };
 }
 
@@ -167,6 +191,7 @@ export interface SystemInput {
   /** Simulated response of the main driver in its box, 2.83 V / 1 m. */
   mainSpl: number[];
   mainImpedance: number[];
+  mainImpedancePhase: number[];
   freq: number[];
   box: BoxResult;
   layout: BaffleLayout;
@@ -182,7 +207,8 @@ function wayResponse(
   position: { x: number; y: number },
   simSpl: number[] | undefined,
   simZ: number[] | undefined,
-): Omit<WayResult, 'highPass' | 'lowPass' | 'gain' | 'inverted' | 'delay'> | undefined {
+  simZPhase: number[] | undefined,
+): BareWay | undefined {
   const { freq, box } = input;
   const baffle = baffleCorrection(freq, {
     width: box.external.width,
@@ -211,6 +237,16 @@ function wayResponse(
   const db = half.map((v, i) => v + baffle[i]!);
   const mech = driver ? estimateMechanical(driver.driver).mechanical : undefined;
   const zma = meas.zma;
+  const zmaMag = zma ? resample(zma.freq, zma.magnitude, freq) : undefined;
+  const zmaPhase = zma
+    ? zma.phase
+      ? resample(zma.freq, zma.phase, freq)
+      : // An impedance is minimum phase: rebuild it from the magnitude.
+        minimumPhase(
+          freq,
+          zmaMag!.map((z) => 20 * Math.log10(z)),
+        ).map((p) => (p * 180) / Math.PI)
+    : undefined;
   return {
     id,
     label: driver
@@ -221,12 +257,32 @@ function wayResponse(
     phase: minimumPhase(freq, db),
     source,
     ...(splice !== undefined ? { splice } : {}),
-    impedance: zma ? resample(zma.freq, zma.magnitude, freq) : (simZ ?? freq.map(() => NaN)),
+    impedance: zmaMag ?? simZ ?? freq.map(() => NaN),
+    impedancePhase: zmaPhase ?? simZPhase ?? freq.map(() => 0),
     impedanceSource: zma ? 'zma' : 'model',
     offset: meas.acousticOffset ?? defaultOffset(id, mech?.depth?.value),
     position,
   };
 }
+
+/** Driver impedance as complex numbers. */
+const complexZ = (mag: number[], deg: number[]): Complex[] =>
+  mag.map((m, i) =>
+    c(m * Math.cos((deg[i]! * Math.PI) / 180), m * Math.sin((deg[i]! * Math.PI) / 180)),
+  );
+
+type BareWay = Omit<
+  WayResult,
+  | 'highPass'
+  | 'lowPass'
+  | 'gain'
+  | 'inverted'
+  | 'delay'
+  | 'network'
+  | 'networkError'
+  | 'transfer'
+  | 'inputImpedance'
+>;
 
 const memo = new Map<string, SystemResult | undefined>();
 
@@ -253,7 +309,7 @@ function system(input: SystemInput): SystemResult | undefined {
   const { project, freq, layout } = input;
   const extra = orderedWays(project);
   const notes: string[] = [];
-  const ways: Omit<WayResult, 'highPass' | 'lowPass' | 'gain' | 'inverted' | 'delay'>[] = [];
+  const ways: BareWay[] = [];
 
   const main = wayResponse(
     'main',
@@ -263,6 +319,7 @@ function system(input: SystemInput): SystemResult | undefined {
     layout.driver,
     input.mainSpl,
     input.mainImpedance,
+    input.mainImpedancePhase,
   );
   if (!main) return undefined;
   ways.push(main);
@@ -273,19 +330,22 @@ function system(input: SystemInput): SystemResult | undefined {
     const state = way.driver ? analyseDriver(way.driver) : undefined;
     let simSpl: number[] | undefined;
     let simZ: number[] | undefined;
+    let simZPhase: number[] | undefined;
     const tw = way.role === 'tweeter' && state ? tweeterModel(state.driver, freq) : undefined;
     if (tw) {
       simSpl = tw.spl;
       simZ = tw.impedance;
+      simZPhase = tw.impedancePhase;
     } else if (state?.sim) {
       // Tweeter: closed back, as on its datasheet. Midrange: its own chamber.
       const vb = way.role === 'mid' ? midChamber(way) : Math.max(0.05, 50 * state.sim.vas);
       const r = simulate(state.sim, { kind: 'sealed', vb }, { freqs: freq });
       simSpl = r.spl;
       simZ = r.impedance;
+      simZPhase = r.impedancePhase;
     }
     const position = layout.fronts[topFirst.indexOf(way)] ?? layout.driver;
-    const w = wayResponse(way.role, input, state, way, position, simSpl, simZ);
+    const w = wayResponse(way.role, input, state, way, position, simSpl, simZ, simZPhase);
     if (!w) {
       notes.push(`${WAY_LABELS[way.role]}: choose a driver with complete data or import its FRD.`);
       continue;
@@ -304,7 +364,9 @@ function system(input: SystemInput): SystemResult | undefined {
   }
 
   const choice: CrossoverChoice = project.crossover ?? { mode: 'active', points: [] };
-  const defaults = defaultPoints(ways);
+  const passive = choice.mode === 'passive';
+  // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
+  const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
   const points: CrossoverFilter[] = defaults.map((d, i) => {
     const c = choice.points[i] ?? {};
     const family = c.family ?? d.family;
@@ -317,9 +379,14 @@ function system(input: SystemInput): SystemResult | undefined {
     };
   });
 
-  // Levels: every way matched to the main driver's level below the first point.
+  // Levels: active, every way matched to the main driver just below the first
+  // point (lower, the baffle step would pull the reference down); passive, to
+  // the main driver's whole passband, which its baffle step cell flattens.
   const f1 = points[0]?.freq ?? 1000;
-  const ref = meanOver(freq, main.db, Math.min(200, f1 / 4), f1 / 1.6);
+  const f3 = input.main.sim ? Math.max(150, 3 * input.main.sim.fs) : 200;
+  const ref = passive
+    ? meanOver(freq, main.db, Math.min(f3, f1 / 4), f1 / 1.6)
+    : meanOver(freq, main.db, f1 / 4, f1 / 1.6);
   const listenY = ways.at(-1)!.position.y;
   const full: WayResult[] = ways.map((w, i) => {
     const lo = points[i - 1];
@@ -343,13 +410,103 @@ function system(input: SystemInput): SystemResult | undefined {
     ws.map((w) => ({
       db: w.db,
       phase: w.phase,
-      ...(w.highPass ? { highPass: w.highPass } : {}),
-      ...(w.lowPass ? { lowPass: w.lowPass } : {}),
+      ...(w.transfer
+        ? { transfer: w.transfer }
+        : {
+            ...(w.highPass ? { highPass: w.highPass } : {}),
+            ...(w.lowPass ? { lowPass: w.lowPass } : {}),
+          }),
       gain: w.gain,
       inverted: w.inverted,
       delay: w.delay,
       position: { x: 0, y: w.position.y - listenY, z: w.offset },
     }));
+
+  let totalImpedance: number[] | undefined;
+  if (passive) {
+    // Each way: a ladder fitted to its acoustic target (DESIGN.md, section 10.11).
+    full.forEach((w, i) => {
+      const re = w.driver?.sim?.re ?? w.driver?.driver.ts.re?.value;
+      const le = w.driver?.sim?.le ?? w.driver?.driver.ts.le?.value;
+      const zobel =
+        i === 0 && w.lowPass && choice.zobel !== false && re && le
+          ? designZobel(re, le)
+          : undefined;
+      const way = designPassiveWay({
+        freqs: freq,
+        driverDb: w.db,
+        load: complexZ(w.impedance, w.impedancePhase),
+        ...(w.highPass ? { highPass: w.highPass } : {}),
+        ...(w.lowPass ? { lowPass: w.lowPass } : {}),
+        targetLevel: ref + (choice.gains?.[i] ?? 0),
+        core: choice.coil ?? 'air',
+        ...(zobel ? { zobel } : {}),
+        ...(i === 0 && choice.baffleStep !== false ? { baffleStep: true } : {}),
+        bandLow: f3,
+      });
+      full[i] = {
+        ...w,
+        gain: 0,
+        delay: 0,
+        network: way.ladder,
+        networkError: way.error,
+        transfer: way.h,
+        inputImpedance: way.zin.map((z) => abs(z)),
+      };
+      if (w.impedanceSource === 'model' && !w.impedance.every(Number.isFinite)) {
+        notes.push(`${WAY_LABELS[w.id]}: no impedance, import its ZMA.`);
+      }
+    });
+    // Then the whole speaker: each part may move to a neighbouring stock value
+    // if the sum gets flatter.
+    const loads = full.map((w) => complexZ(w.impedance, w.impedancePhase));
+    const flatness = () => {
+      const s = sumWays(freq, signals(full), choice.distance ?? 2);
+      const band = s.db.filter((_, i) => freq[i]! >= f3 && freq[i]! <= 15000);
+      const m = band.reduce((a, b) => a + b, 0) / (band.length || 1);
+      return Math.sqrt(band.reduce((a, b) => a + (b - m) ** 2, 0) / (band.length || 1));
+    };
+    let score = flatness();
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      full.forEach((w, k) => {
+        for (const e of w.network!.elements) {
+          if (e.role === 'zobel') continue;
+          for (const p of e.parts) {
+            const list = STOCK[p.kind];
+            const at = list.indexOf(p.value);
+            for (const j of [at - 1, at + 1]) {
+              if (at < 0 || j < 0 || j >= list.length) continue;
+              const old = p.value;
+              p.value = list[j]!;
+              const r = ladderResponse(w.network!, freq, loads[k]!);
+              const prev = w.transfer;
+              w.transfer = r.h;
+              const sc = flatness();
+              if (sc < score - 1e-4) {
+                score = sc;
+                changed = true;
+                w.inputImpedance = r.zin.map((z) => abs(z));
+              } else {
+                p.value = old;
+                w.transfer = prev!;
+              }
+            }
+          }
+        }
+      });
+      if (!changed) break;
+    }
+    const zt = parallelImpedance(
+      full.map(
+        (w, i) =>
+          ladderResponse(w.network!, freq, complexZ(full[i]!.impedance, full[i]!.impedancePhase))
+            .zin,
+      ),
+    ).map((z) => abs(z));
+    totalImpedance = zt;
+  }
+
   // Spread of the sum over two octaves around each crossover point.
   const roughness = (ws: WayResult[]) => {
     const s = sumWays(freq, signals(ws), distance);
@@ -379,8 +536,56 @@ function system(input: SystemInput): SystemResult | undefined {
       );
     }
   }
-  if (choice.mode === 'passive') {
-    notes.push('Passive crossovers come next in lot 3: the curves show the active (DSP) version.');
+  const out: SystemResult = { ways: full, points, sum, distance, notes };
+  if (totalImpedance) {
+    let at = 0;
+    totalImpedance.forEach((z, i) => {
+      if (freq[i]! >= 20 && freq[i]! <= 20000 && z < totalImpedance![at]!) at = i;
+    });
+    out.totalImpedance = totalImpedance;
+    out.minImpedance = { value: totalImpedance[at]!, freq: freq[at]! };
+    if (out.minImpedance.value < 3.2) {
+      notes.push(
+        `The impedance falls to ${out.minImpedance.value.toFixed(1)} Ω near ${Math.round(out.minImpedance.freq)} Hz: check that your amplifier accepts it.`,
+      );
+    }
   }
-  return { ways: full, points, sum, distance, notes };
+  return out;
+}
+
+export interface CrossoverPart {
+  /** L1, C2, R3… numbered across the speaker. */
+  ref: string;
+  /** Index of the way in `SystemResult.ways`. */
+  way: number;
+  part: NetPart;
+  role: ElementRole;
+  spec: string;
+}
+
+/** Parts list of a passive crossover, numbered from the woofer up (one speaker). */
+export function crossoverParts(sys: SystemResult): CrossoverPart[] {
+  const count: Record<string, number> = { L: 0, C: 0, R: 0 };
+  const out: CrossoverPart[] = [];
+  sys.ways.forEach((w, k) => {
+    const core = w.network?.core ?? 'air';
+    for (const e of w.network?.elements ?? []) {
+      for (const p of e.parts) {
+        count[p.kind]!++;
+        let spec: string;
+        if (p.kind === 'L') {
+          spec = `${core === 'air' ? 'Air-core' : 'Iron-core'} coil, 18 AWG (about ${coilResistance(p.value, core).toFixed(2)} Ω DC)`;
+        } else if (p.kind === 'C') {
+          spec =
+            w.id === 'tweeter'
+              ? 'Film capacitor (MKP), 100 V or more'
+              : 'Film capacitor (MKT or MKP), 100 V or more';
+        } else {
+          spec = e.role === 'pad' ? '10 W cement resistor (level)' : '10 W cement resistor';
+        }
+        out.push({ ref: `${p.kind}${count[p.kind]}`, way: k, part: p, role: e.role, spec });
+      }
+    }
+  });
+  return out;
 }

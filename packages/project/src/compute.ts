@@ -328,6 +328,7 @@ export function computeProject(
       main: driver,
       mainSpl: selected.response.spl,
       mainImpedance: selected.response.impedance,
+      mainImpedancePhase: selected.response.impedancePhase,
       freq: selected.response.freq,
       box,
       layout: result.layout,

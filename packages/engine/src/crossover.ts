@@ -96,6 +96,8 @@ export interface WaySignal {
   phase: number[];
   highPass?: CrossoverFilter;
   lowPass?: CrossoverFilter;
+  /** Passive network transfer on the same grid (replaces the filters). */
+  transfer?: Complex[];
   /** dB. */
   gain: number;
   inverted: boolean;
@@ -132,6 +134,7 @@ export function sumWays(freq: number[], ways: WaySignal[], distance = 2): System
       );
       if (w.highPass) h = mul(h, filterAt('hp', w.highPass, f));
       if (w.lowPass) h = mul(h, filterAt('lp', w.lowPass, f));
+      if (w.transfer) h = mul(h, w.transfer[i]!);
       if (w.inverted) h = scale(h, -1);
       const t = w.delay + (paths[k]! - distance) / SPEED_OF_SOUND;
       h = mul(h, c(Math.cos(-omega * t), Math.sin(-omega * t)));

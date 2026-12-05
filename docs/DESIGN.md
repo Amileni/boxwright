@@ -419,7 +419,7 @@ A "Filters" step (between Enclosure and Cutting) shapes the response of the chos
 
 **Active crossover.** Analog prototypes: Butterworth 1–4, Linkwitz-Riley 2 and 4, Bessel 2–4 (−3 dB at the corner). Default points: woofer → tweeter at max(2.2 × Fs of the tweeter, 1.5 kHz), at most 2.5 × the woofer piston limit; woofer → midrange at 0.4 × the woofer piston limit, between 250 and 500 Hz; LR4. Levels are matched to the woofer below the first point (0.5 dB steps); when the user has not chosen, each way's polarity is the one that sums flatter over two octaves around its crossover. The sum is complex, at a listening point on the tweeter axis (2 m by default), with each driver's path difference. A dip of more than 6 dB near a crossover point is reported. Output: curves of each way and the sum, a text file of DSP settings, the PDF.
 
-**Still to come in lot 3**: passive crossovers (nodal analysis on the ZMA, standard parts), VituixCAD / WinISD importers, the first network connector and retailer links.
+**Still to come in lot 3**: VituixCAD / WinISD importers, the first network connector and retailer links.
 
 ### 10.10 Driver pairing
 
@@ -435,6 +435,14 @@ Any driver can be chosen first, a tweeter included (picked from the search list,
 | Power | upper driver rated at least a quarter of the lower one | 15 |
 
 Grades: excellent ≥ 80, good ≥ 65, fair ≥ 45, poor below. The suggested crossover is the geometric middle of the window (midrange: near its bottom, at least 250 Hz); it is also the default crossover frequency. A midrange is scored against both its neighbours and keeps the weaker pair. Sensitivity comes from the datasheet (1 W figures converted to 2.83 V) or from the T/S efficiency. Different impedances are noted, not penalised.
+
+### 10.11 Passive crossovers
+
+Each way gets a ladder network between the amplifier and its driver (`designPassiveWay`, `packages/engine/src/passive-crossover.ts`): high-pass section (series C, shunt L…), low-pass section (series L, shunt C…), an L-pad when the driver is louder than the target, a baffle step cell (coil ∥ resistor in series) on the woofer, and a Zobel across the woofer. The ladder is solved from the load back to the amplifier with the driver's **complex** impedance: the ZMA (its phase, or minimum phase rebuilt from its magnitude: an impedance is minimum phase), else the model.
+
+The values are fitted to the **acoustic** target of the way: its level times the chosen slope (Butterworth, Linkwitz-Riley or Bessel, 1st to 4th order; 12 dB/oct by default in passive), so the driver's own roll-off is part of the result. Fit: Butterworth ladder prototypes for the driver's impedance at the crossover as three starting points, coordinate descent on log values (the two octaves around each crossover count three times; the way's load must not fall below 80 % of the driver's own minimum), then every value is snapped to a stock part (E12 resistors from 0.47 Ω, stock coils 0.1–10 mH, film capacitors 0.1–100 µF) and its stock neighbours are tried. A cell that improves the fit by less than 0.1 dB is removed. Last, every part may move to a neighbouring stock value if the **sum** of the ways gets flatter between 3 × Fs of the woofer and 15 kHz. The level reference is the woofer's whole passband (its baffle step cell flattens it); the level offset per way shifts a target.
+
+Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the speaker; coils with their typical resistance), the polarity to wire, the impedance the amplifier sees (sum of the branches, with a warning under 3.2 Ω), a text parts list and the PDF. With RS150-8 + SB26STAC-C000-4 (models, no FRD) the 12 dB/oct sum stays within ±2 dB from 150 Hz to 15 kHz.
 
 ### 10.3 3D view (lot 2)
 

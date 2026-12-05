@@ -1,15 +1,17 @@
 import { FAMILY_LABELS, FAMILY_ORDERS, type FilterFamily } from '@boxwright/engine';
 import {
   GRADE_LABELS,
+  crossoverParts,
   pairScore,
   type CrossoverChoice,
+  type CrossoverPart,
   type Project,
   type ProjectResult,
   type SystemResult,
 } from '@boxwright/project';
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
-import { hz } from '../lib/format.ts';
+import { fmt, hz } from '../lib/format.ts';
 import { useApp } from '../lib/store.ts';
 
 const FAMILIES = Object.keys(FAMILY_LABELS) as FilterFamily[];
@@ -17,8 +19,22 @@ const FAMILIES = Object.keys(FAMILY_LABELS) as FilterFamily[];
 const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
   `${FAMILY_LABELS[f.family]} ${f.order * 6} dB/oct at ${Math.round(f.freq)} Hz`;
 
-/** DSP settings per way, as text to keep next to the DSP software. */
+const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
+
+/** DSP settings per way (active) or the parts list (passive), as text. */
 export function crossoverText(project: Project, sys: SystemResult): string {
+  if (sys.ways.some((w) => w.network)) {
+    const lines = [`Boxwright - ${project.name} - passive crossover, parts for ONE speaker`, ''];
+    const parts = crossoverParts(sys);
+    sys.ways.forEach((w, k) => {
+      lines.push(`${w.label}${w.inverted ? ' (wire the driver with inverted polarity)' : ''}`);
+      for (const p of parts.filter((x) => x.way === k)) {
+        lines.push(`  ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)}, ${p.spec}`);
+      }
+      lines.push('');
+    });
+    return `${lines.join('\n')}\n`;
+  }
   const lines = [`Boxwright - ${project.name} - active crossover`, ''];
   for (const w of sys.ways) {
     lines.push(w.label);
@@ -55,6 +71,9 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
     return c[key] as NonNullable<CrossoverChoice[K]>;
   };
 
+  const passive = choice.mode === 'passive';
+  const parts = sys && passive ? crossoverParts(sys) : [];
+
   if (!sys) {
     return (
       <p className="notice">
@@ -78,11 +97,54 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           {
             value: 'passive',
             label: 'Passive',
-            detail: 'Coils and capacitors, one amplifier: next part of lot 3',
+            detail: 'Stock coils, capacitors and resistors; one amplifier channel',
           },
         ]}
-        onChange={(v) => set((c) => void (c.mode = v))}
+        onChange={(v) =>
+          set((c) => {
+            c.mode = v;
+            // Each mode has its own default slope (passive 12, active 24 dB/oct).
+            c.points = c.points.map((p) => ({
+              ...(p.freq ? { freq: p.freq } : {}),
+              ...(p.family ? { family: p.family } : {}),
+            }));
+          })
+        }
       />
+      {passive && (
+        <div className="field-grid">
+          <SelectField
+            label="Coils"
+            node="filters"
+            value={choice.coil ?? 'air'}
+            options={[
+              { value: 'air', label: 'Air core (no distortion)' },
+              { value: 'iron', label: 'Iron core (smaller, less resistance)' },
+            ]}
+            onChange={(v) => set((c) => void (c.coil = v))}
+          />
+          <SelectField
+            label="Baffle step cell (woofer)"
+            node="filters"
+            value={choice.baffleStep === false ? 'off' : 'on'}
+            options={[
+              { value: 'on', label: 'Allowed (coil ∥ resistor)' },
+              { value: 'off', label: 'Off' },
+            ]}
+            onChange={(v) => set((c) => void (c.baffleStep = v === 'on'))}
+          />
+          <SelectField
+            label="Zobel (woofer)"
+            node="filters"
+            value={choice.zobel === false ? 'off' : 'on'}
+            options={[
+              { value: 'on', label: 'On (flattens its impedance)' },
+              { value: 'off', label: 'Off' },
+            ]}
+            onChange={(v) => set((c) => void (c.zobel = v === 'on'))}
+          />
+        </div>
+      )}
 
       <section className="card">
         <h2>Crossover points</h2>
@@ -167,12 +229,12 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             </p>
             <div className="field-grid">
               <NumberField
-                label="Level"
+                label={passive ? 'Level offset' : 'Level'}
                 node="filters"
                 unit="dB"
                 min={-60}
                 value={choice.gains?.[i] ?? undefined}
-                auto={w.gain}
+                auto={passive ? 0 : w.gain}
                 onChange={(v) => set((c) => void (perWay(c, 'gains')[i] = v ?? null))}
               />
               <SelectField
@@ -194,17 +256,46 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
                   })
                 }
               />
-              <NumberField
-                label="Delay"
-                node="filters"
-                unit="ms"
-                value={choice.delays?.[i] || undefined}
-                auto={0}
-                onChange={(v) => set((c) => void (perWay(c, 'delays')[i] = v ?? 0))}
-              />
+              {!passive && (
+                <NumberField
+                  label="Delay"
+                  node="filters"
+                  unit="ms"
+                  value={choice.delays?.[i] || undefined}
+                  auto={0}
+                  onChange={(v) => set((c) => void (perWay(c, 'delays')[i] = v ?? 0))}
+                />
+              )}
             </div>
+            {w.network && (
+              <>
+                <LadderSchematic way={i} sys={sys} parts={parts} />
+                <table className="params">
+                  <tbody>
+                    {parts
+                      .filter((p) => p.way === i)
+                      .map((p) => (
+                        <tr key={p.ref}>
+                          <th scope="row">{p.ref}</th>
+                          <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
+                          <td>{p.spec}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                <p className="small muted">
+                  Acoustic slope within ± {w.networkError?.toFixed(1)} dB of the target.
+                </p>
+              </>
+            )}
           </div>
         ))}
+        {sys.minImpedance && (
+          <p className="small">
+            Lowest impedance for the amplifier: {sys.minImpedance.value.toFixed(1)} Ω near{' '}
+            {hz(sys.minImpedance.freq)} (Impedance tab).
+          </p>
+        )}
         <NumberField
           label="Listening distance"
           node="filters"
@@ -229,14 +320,110 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             )
           }
         >
-          Download the DSP settings (text)
+          {passive ? 'Download the parts list (text)' : 'Download the DSP settings (text)'}
         </button>
         <p className="small muted">
           Summed at the listening point on the tweeter axis, with the path difference of each
           driver. FRD phases are rebuilt as minimum phase; the acoustic centres (Drivers step) set
           the timing between ways.
+          {passive &&
+            " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part. Two of each part for a pair of speakers."}
         </p>
       </section>
     </>
+  );
+}
+
+/**
+ * Ladder of one way: series parts on the top line, shunt parts down to the
+ * return line, the driver at the end.
+ */
+function LadderSchematic({
+  way,
+  sys,
+  parts,
+}: {
+  way: number;
+  sys: SystemResult;
+  parts: CrossoverPart[];
+}) {
+  const w = sys.ways[way]!;
+  const els = w.network!.elements;
+  const refOf = (p: object) => parts.find((x) => x.part === p)?.ref ?? '';
+  const step = 64;
+  const width = 40 + els.length * step + 70;
+  const top = 30;
+  const bottom = 120;
+  const items = els.map((e, k) => {
+    const x = 40 + k * step;
+    const label = e.parts
+      .map((p) => `${refOf(p)} ${fmt(p.value, PART_UNIT[p.kind], 2)}`)
+      .join(e.join === 'parallel' ? ' ∥ ' : ' + ');
+    if (e.place === 'series') {
+      return (
+        <g key={k}>
+          <path d={`M${x} ${top} H${x + 12} M${x + 52} ${top} H${x + step}`} />
+          {e.join === 'parallel' ? (
+            <>
+              <rect x={x + 12} y={top - 16} width={40} height={10} />
+              <rect x={x + 12} y={top + 6} width={40} height={10} />
+              <path d={`M${x + 12} ${top - 11} V${top + 11} M${x + 52} ${top - 11} V${top + 11}`} />
+            </>
+          ) : (
+            <rect x={x + 12} y={top - 6} width={40} height={12} />
+          )}
+          <text
+            x={x + 32}
+            y={top - 20}
+            fontSize="9"
+            textAnchor="middle"
+            fill="currentColor"
+            stroke="none"
+          >
+            {label}
+          </text>
+        </g>
+      );
+    }
+    return (
+      <g key={k}>
+        <path
+          d={`M${x} ${top} H${x + step} M${x + 32} ${top} V${top + 20} M${x + 32} ${bottom - 20} V${bottom}`}
+        />
+        <rect x={x + 26} y={top + 20} width={12} height={bottom - top - 40} />
+        <text x={x + 42} y={(top + bottom) / 2} fontSize="9" fill="currentColor" stroke="none">
+          {label}
+        </text>
+      </g>
+    );
+  });
+  const end = 40 + els.length * step;
+  return (
+    <svg
+      className="schematic"
+      viewBox={`0 0 ${width} ${bottom + 14}`}
+      role="img"
+      aria-label={`${w.label}: crossover network`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.2"
+    >
+      <text x="2" y={top + 4} fontSize="10" fill="currentColor" stroke="none">
+        +
+      </text>
+      <text x="2" y={bottom + 4} fontSize="10" fill="currentColor" stroke="none">
+        −
+      </text>
+      <path d={`M12 ${top} H40 M12 ${bottom} H${end + 20}`} />
+      {items}
+      <path d={`M${end} ${top} H${end + 20} V${top + 28} M${end + 20} ${bottom - 28} V${bottom}`} />
+      <rect x={end + 14} y={top + 28} width={12} height={bottom - top - 56} />
+      <path
+        d={`M${end + 26} ${top + 34} L${end + 42} ${top + 22} V${bottom - 22} L${end + 26} ${bottom - 34}`}
+      />
+      <text x={end + 30} y={bottom + 12} fontSize="9" fill="currentColor" stroke="none">
+        {w.inverted ? 'driver (− to +)' : 'driver'}
+      </text>
+    </svg>
   );
 }

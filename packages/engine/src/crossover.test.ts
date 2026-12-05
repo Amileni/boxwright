@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  STOCK,
   abs,
   add,
+  c,
+  designPassiveWay,
+  ladderResponse,
   arg,
   filterAt,
   logspace,
@@ -59,5 +63,40 @@ describe('sum of the ways', () => {
       },
     ]);
     expect(s.db[0]).toBeCloseTo(85, 9);
+  });
+});
+
+describe('passive ladder', () => {
+  const load = [c(8), c(8)];
+  it('divides like resistors and reports the input impedance', () => {
+    const r = ladderResponse(
+      {
+        elements: [{ place: 'series', parts: [{ kind: 'R', value: 8 }], role: 'pad' }],
+        core: 'air',
+      },
+      [100, 1000],
+      load,
+    );
+    expect(db(r.h[0]!)).toBeCloseTo(-6.02, 2);
+    expect(abs(r.zin[0]!)).toBeCloseTo(16, 6);
+  });
+
+  it('fits a 2nd-order high-pass from stock parts to a flat driver', () => {
+    const freqs = logspace(100, 20000, 120);
+    const way = designPassiveWay({
+      freqs,
+      driverDb: freqs.map(() => 90),
+      load: freqs.map(() => c(6)),
+      highPass: { family: 'LR', order: 2, freq: 2500 },
+      targetLevel: 87,
+      core: 'air',
+    });
+    expect(way.error).toBeLessThan(1);
+    for (const e of way.ladder.elements) {
+      for (const p of e.parts) expect(STOCK[p.kind]).toContain(p.value);
+    }
+    // Pad: 3 dB down in the pass band.
+    const i = freqs.findIndex((f) => f > 12000);
+    expect(90 + db(way.h[i]!)).toBeCloseTo(87, 0);
   });
 });

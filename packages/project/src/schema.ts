@@ -117,6 +117,9 @@ export const projectSchema = z.object({
       inverted: z.array(z.boolean()).optional(),
       delays: z.array(z.number()).optional(),
       distance: z.number().positive().optional(),
+      coil: z.enum(['air', 'iron']).optional(),
+      zobel: z.boolean().optional(),
+      baffleStep: z.boolean().optional(),
     })
     .optional(),
   filters: z

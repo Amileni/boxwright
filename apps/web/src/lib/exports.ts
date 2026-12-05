@@ -1,4 +1,9 @@
-import type { CuttingResult, Project, ProjectResult } from '@boxwright/project';
+import {
+  crossoverParts,
+  type CuttingResult,
+  type Project,
+  type ProjectResult,
+} from '@boxwright/project';
 import type { SheetLayout } from '@boxwright/cutting';
 import { LOAD_LABELS } from '@boxwright/engine';
 
@@ -176,7 +181,22 @@ export async function reportPdf(
     if (!filters.passive.parts.length) line('No part needed.', 10);
   }
   const sys = result.system;
-  if (sys && sys.ways.length > 1) {
+  if (sys && sys.ways.some((w) => w.network)) {
+    y -= 8;
+    line(`Passive crossover (${sys.ways.length} ways), parts for one speaker`, 13, bold);
+    const unit = { L: [1e3, 'mH'], C: [1e6, 'uF'], R: [1, 'ohm'] } as const;
+    const parts = crossoverParts(sys);
+    sys.ways.forEach((w, k) => {
+      line(`${w.label}${w.inverted ? ' (inverted polarity)' : ''}`, 10, bold);
+      for (const p of parts.filter((x) => x.way === k)) {
+        const [f, u] = unit[p.part.kind];
+        line(`${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u}, ${p.spec}`, 9);
+      }
+    });
+    if (sys.minImpedance) {
+      line(`Lowest impedance ${sys.minImpedance.value.toFixed(1)} ohm`, 9);
+    }
+  } else if (sys && sys.ways.length > 1) {
     y -= 8;
     line(`Active crossover (${sys.ways.length} ways)`, 13, bold);
     for (const w of sys.ways) {

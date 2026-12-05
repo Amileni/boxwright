@@ -222,7 +222,28 @@ export function ChartsPanel({ result, theme, compare }: Props) {
       break;
     }
     case 'impedance':
-      if (sys && sys.ways.length > 1) {
+      if (sys?.totalImpedance) {
+        chart = {
+          series: [
+            {
+              label: 'Speaker (amplifier load)',
+              values: sys.totalImpedance,
+              color: COLORS[selected.kind],
+              width: 2.5,
+            },
+            ...sys.ways.map((w, i) => ({
+              label: `${w.label.split(':')[0]} branch`,
+              values: w.inputImpedance ?? w.impedance,
+              color: WAY_COLORS[i] ?? '--muted',
+              alpha: 0.8,
+              width: 1.25,
+              dash: [4, 3],
+            })),
+          ],
+          yLabel: 'Ω',
+          yRange: [0, Math.min(60, Math.max(...sys.totalImpedance) * 1.2)],
+        };
+      } else if (sys && sys.ways.length > 1) {
         chart = {
           series: sys.ways.map((w, i) => ({
             label: `${w.label.split(':')[0]}${w.impedanceSource === 'zma' ? ' (ZMA)' : ''}`,
