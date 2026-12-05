@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "dayton-audio/pc83-4",
+  "brand": "Dayton Audio",
+  "model": "PC83-4",
+  "kind": "fullrange",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Dayton Audio product page",
+      "url": "https://daytonaudio.com/product/1540/pc83-4-3-full-range-poly-cone-driver",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 80.1,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 3.9,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00038,
+      "unit": "H",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 3.41,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.64,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.54,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.00302,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.002,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 2.9,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0027,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00147,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 4,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 30,
+      "unit": "W",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 86.8,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.0762,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.083,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.077,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.05,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Vas is printed only as 0.07 ft³; derived from Cms and Sd."
+}

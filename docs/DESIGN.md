@@ -478,7 +478,7 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 
 Done as planned, with these notes:
 
-- **Curated bank**: 18 drivers and 11 passive radiators transcribed from manufacturer pages (`scripts/curated-drivers.mjs`). Not included for lack of readable official data: SEAS CA18RNX, Tang Band W3-881SJ, Faital Pro 6FE100. SB Acoustics mounting dimensions are only in drawings: estimated until confirmed. No radiator publishes a maximum added mass: proposals allow up to twice the radiator mass.
+- **Curated bank**: 19 drivers and 11 passive radiators transcribed from manufacturer pages (`scripts/curated-drivers.mjs`). Not included for lack of readable official data: SEAS CA18RNX, Tang Band W3-881SJ, Faital Pro 6FE100. SB Acoustics mounting dimensions are only in drawings: estimated until confirmed. No radiator publishes a maximum added mass: proposals allow up to twice the radiator mass.
 - **Size estimate**: the volume range goes from the smallest acceptable box (sealed, Qtc 1.0) to the largest recommended alignment; the fit also checks the driver size class (a 15″ cone never "fits" a portable box).
 - **Proposals and cutting** run on the main thread: about 20–60 ms per format, a Web Worker is not needed yet.
 - **Baffle model**: edge secondary sources; it steps lower than 115 / width on tall baffles because it uses the whole outline.
