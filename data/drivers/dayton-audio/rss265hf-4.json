@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "id": "dayton-audio/rss265hf-4",
+  "brand": "Dayton Audio",
+  "model": "RSS265HF-4",
+  "kind": "woofer",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Dayton Audio product page",
+      "url": "https://daytonaudio.com/product/118/rss265hf-4-10-reference-hf-subwoofer-4-ohm",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 25.6,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 3.5,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00096,
+      "unit": "H",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 3.06,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.53,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.45,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.054,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.03563,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.0123,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 11.43,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.12,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00032,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 4,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 350,
+      "unit": "W",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 87.8,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.254,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.266,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.235,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.1365,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  }
+}

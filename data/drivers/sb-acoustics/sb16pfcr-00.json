@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "id": "sb-acoustics/sb16pfcr-00",
+  "brand": "SB Acoustics",
+  "model": "SB16PFCR-00",
+  "kind": "passive-radiator",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "SB Acoustics product page",
+      "url": "https://sbacoustics.com/product/6in-sb16pfcr-00-paper/",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 22,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 4.4,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.03,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.0124,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.01,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.038,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.0014,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {},
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.1524,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Xmax is the maximum mechanical excursion (Xmech ±10 mm). Mounting dimensions only in the drawing: estimated."
+}

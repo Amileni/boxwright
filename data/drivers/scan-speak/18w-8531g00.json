@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "id": "scan-speak/18w-8531g00",
+  "brand": "Scan-Speak",
+  "model": "18W/8531G00",
+  "kind": "woofer",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Scan-Speak product page",
+      "url": "https://www.scan-speak.dk/product-families/revelator/",
+      "retrievedAt": "2026-12-05"
+    },
+    "madisound": {
+      "type": "retailer",
+      "label": "Madisound (mounting dimensions)",
+      "url": "https://www.madisoundspeakerstore.com/scanspeak-woofers-6-7/scanspeak-revelator-18w/8531g-00-7-mid-woofer-8-ohm/"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 28,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 5.8,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.36,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.0582,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.015,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 6.8,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 8,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 87,
+      "unit": "dB SPL",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.1778,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.182,
+      "unit": "m",
+      "source": "madisound",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.156,
+      "unit": "m",
+      "source": "madisound",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.077,
+      "unit": "m",
+      "source": "madisound",
+      "status": "published"
+    }
+  },
+  "notes": "T/S from the Scan-Speak family listing (Qt used as Qts; Qes, Qms, Mms derived). No Xmax: excursion limits are not checked. Mounting dimensions from Madisound."
+}

@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "dayton-audio/ds215-pr",
+  "brand": "Dayton Audio",
+  "model": "DS215-PR",
+  "kind": "passive-radiator",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Dayton Audio product page",
+      "url": "https://daytonaudio.com/product/129/ds215-pr-8-designer-series-passive-radiator",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 23.3,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 7.34,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.0431,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.02112,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.011,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0688,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00068,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {},
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.2032,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.216,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.18,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.058,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Xmax printed as 11 mm in the table and 10 mm in the text; 11 mm used. Built-in mass disc; M5 hole for extra weights. Maximum added mass not published."
+}

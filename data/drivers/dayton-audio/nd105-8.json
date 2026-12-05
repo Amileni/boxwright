@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "id": "dayton-audio/nd105-8",
+  "brand": "Dayton Audio",
+  "model": "ND105-8",
+  "kind": "woofer",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Dayton Audio product page",
+      "url": "https://daytonaudio.com/product/56/nd105-8-4-aluminum-cone-midbass-driver-8-ohm",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 66.6,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 7.7,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00125,
+      "unit": "H",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 5.57,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.74,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.66,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.00297,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.00515,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.004,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 5.44,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0068,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00084,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 8,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 30,
+      "unit": "W",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 82.7,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.1016,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.105,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.093,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.067,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  }
+}

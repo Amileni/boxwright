@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "id": "sb-acoustics/sb15sfcr-00",
+  "brand": "SB Acoustics",
+  "model": "SB15SFCR-00",
+  "kind": "passive-radiator",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "SB Acoustics product page",
+      "url": "https://sbacoustics.com/product/5x8in-sb15sfcr-00/",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 21,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 2.7,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.0418,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.0178,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.011,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.062,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00093,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {},
+  "mechanical": {},
+  "notes": "5 × 8″ racetrack. Xmax is the maximum mechanical excursion (Xmech ±11 mm). Outer size only in the drawing: treated as round, estimated."
+}

@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "id": "sb-acoustics/sb17nrx2c35-8",
+  "brand": "SB Acoustics",
+  "model": "SB17NRX2C35-8",
+  "kind": "woofer",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "SB Acoustics product page",
+      "url": "https://sbacoustics.com/product/6in-sb17nrx2c35-8-norex/",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 36.5,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "re": {
+      "value": 5.7,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00015,
+      "unit": "H",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 4.55,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.47,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.42,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.027,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.0118,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "bl": {
+      "value": 6.25,
+      "unit": "T*m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0139,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00137,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.0055,
+      "unit": "m",
+      "source": "maker",
+      "status": "derived"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 8,
+      "unit": "ohm",
+      "source": "maker",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 50,
+      "unit": "W",
+      "source": "maker",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 87,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.1524,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Power: rated power handling, IEC 268-5. Mounting dimensions are only in the drawing: estimated until confirmed. Xmax = half of the published linear coil travel (11 mm p-p)."
+}

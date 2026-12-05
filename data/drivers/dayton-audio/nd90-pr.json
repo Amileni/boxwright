@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "dayton-audio/nd90-pr",
+  "brand": "Dayton Audio",
+  "model": "ND90-PR",
+  "kind": "passive-radiator",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "maker": {
+      "type": "manufacturer",
+      "label": "Dayton Audio product page",
+      "url": "https://daytonaudio.com/product/1553/nd90-pr-3-1-2-aluminum-cone-passive-radiator",
+      "retrievedAt": "2026-12-05"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 53.8,
+      "unit": "Hz",
+      "source": "maker",
+      "status": "published"
+    },
+    "qms": {
+      "value": 6.15,
+      "unit": "",
+      "source": "maker",
+      "status": "published"
+    },
+    "vas": {
+      "value": 0.0015,
+      "unit": "m^3",
+      "source": "maker",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.00312,
+      "unit": "m^2",
+      "source": "maker",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.009,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0081,
+      "unit": "kg",
+      "source": "maker",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00109,
+      "unit": "m/N",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "electrical": {},
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.0889,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.103378,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.08509,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    },
+    "depth": {
+      "value": 0.060706,
+      "unit": "m",
+      "source": "maker",
+      "status": "published"
+    }
+  },
+  "notes": "Supplied: two 7.3 g disk weights and a wing nut on a threaded rod. Maximum added mass not published."
+}
