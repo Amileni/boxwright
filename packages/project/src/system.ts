@@ -14,6 +14,7 @@ import {
 } from '@boxwright/engine';
 import type { BaffleLayout, BoxResult } from '@boxwright/geometry';
 import { analyseDriver, type DriverState } from './compute.ts';
+import { pairScore } from './pairing.ts';
 import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
 
 /**
@@ -140,7 +141,14 @@ export function defaultPoints(
     const high = ways[i + 1]!;
     const lowLimit = low.driver?.sim ? pistonLimit(low.driver.sim) : 1000;
     let freq: number;
-    if (high.id === 'tweeter') {
+    const pair =
+      low.driver && high.driver && high.id !== 'main'
+        ? pairScore(low.driver.driver, high.driver.driver, high.id)
+        : undefined;
+    if (pair) {
+      // Inside the window the pairing found (DESIGN.md, section 10.10).
+      freq = pair.freq;
+    } else if (high.id === 'tweeter') {
       // At least 2.2 × Fs of the tweeter, at most where the cone below beams.
       const fs = high.driver?.sim?.fs ?? high.driver?.driver.ts.fs?.value ?? 800;
       freq = Math.min(Math.max(2.2 * fs, 1500), Math.max(2.5 * lowLimit, 1200));

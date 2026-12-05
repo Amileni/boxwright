@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import { parseCurve, type Driver } from '@boxwright/drivers';
 import {
+  GRADE_LABELS,
   WAY_LABELS,
+  estimateSize,
+  formatOf,
+  isMidrange,
+  pairScore,
+  suggestPartners,
+  type PairScore,
+  type Partner,
   type ImportedCurve,
   type ProjectResult,
   type WayId,
@@ -16,10 +24,60 @@ import { hz } from '../lib/format.ts';
 
 type WayCount = '1' | '2' | '3';
 
-/** A midrange: a cone of 5.5″ or less (by area). */
-const isMid = (d: Driver) =>
-  (d.kind === 'midrange' || d.kind === 'woofer' || d.kind === 'fullrange') &&
-  (d.ts.sd?.value ?? 1) <= 0.009;
+/** Score of a pair, with what decided it. */
+function PairInfo({ title, score }: { title: string; score: PairScore }) {
+  return (
+    <details className="pair">
+      <summary>
+        <span className={`badge grade-${score.grade}`}>
+          {GRADE_LABELS[score.grade]} · {score.score}/100
+        </span>{' '}
+        <span className="small">
+          {title}: cross near {hz(score.freq)}
+        </span>
+      </summary>
+      <ul className="small">
+        {score.checks.map((c, i) => (
+          <li key={i} className={c.ok ? '' : 'check-warn'}>
+            {c.ok ? '✓' : '!'} {c.text}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Suggestions({
+  title,
+  partners,
+  onUse,
+}: {
+  title: string;
+  partners: Partner[];
+  onUse: (d: Driver) => void;
+}) {
+  if (!partners.length) return null;
+  return (
+    <div className="suggestions">
+      <p className="small muted">{title}:</p>
+      <ul>
+        {partners.map((x) => (
+          <li key={x.driver.id}>
+            <button type="button" className="suggestion" onClick={() => onUse(x.driver)}>
+              <span>
+                <strong>{x.driver.brand}</strong> {x.driver.model}
+              </span>
+              <span className={`badge grade-${x.score.grade}`}>{x.score.score}</span>
+              <span className="small muted">
+                {x.pairs.map((p) => `~${hz(p.freq)}`).join(' / ')}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /**
  * Number of ways, the drivers of the other ways, and the measured curves of
@@ -37,7 +95,22 @@ export function WaysPanel({ result }: { result: ProjectResult }) {
     [lib.entries],
   );
   const tweeters = bank.filter((d) => d.kind === 'tweeter');
-  const mids = bank.filter(isMid);
+  const mids = bank.filter(isMidrange);
+  const chosen = {
+    ...(project.driver ? { main: project.driver } : {}),
+    ...Object.fromEntries(ways.flatMap((w) => (w.driver ? [[w.role, w.driver]] : []))),
+  } as { main?: Driver; mid?: Driver; tweeter?: Driver };
+  const format = formatOf(project.context.format);
+  const fitsFormat = format !== undefined && format.id !== 'any';
+  const accept = (d: Driver) =>
+    !fitsFormat || estimateSize(d, format, result.targets).fit === 'fits';
+  const setWay = (role: WayRole, d: Driver | undefined) =>
+    update((p) => {
+      const way = p.ways?.find((x) => x.role === role);
+      if (way && d) way.driver = d;
+      // New pair: let the crossover points follow it.
+      if (p.crossover) p.crossover.points = [];
+    });
 
   const setCount = (v: WayCount) =>
     update((p) => {
@@ -69,24 +142,65 @@ export function WaysPanel({ result }: { result: ProjectResult }) {
       />
       {ways.map((w) => {
         const list = w.role === 'tweeter' ? tweeters : mids;
+        const below = w.role === 'tweeter' ? (chosen.mid ?? chosen.main) : chosen.main;
+        const pair = w.driver && below ? pairScore(below, w.driver, w.role) : undefined;
+        const upper =
+          w.role === 'mid' && w.driver && chosen.tweeter
+            ? pairScore(w.driver, chosen.tweeter, 'tweeter')
+            : undefined;
+        const others = suggestPartners(w.role, chosen, bank, 4).filter(
+          (x) => x.driver.id !== w.driver?.id,
+        );
         return (
-          <SelectField
-            key={w.role}
-            label={WAY_LABELS[w.role]}
-            node="driver"
-            value={w.driver?.id}
-            placeholder={`Choose a ${WAY_LABELS[w.role].toLowerCase()}…`}
-            options={list.map((d) => ({ value: d.id, label: `${d.brand} ${d.model}` }))}
-            onChange={(id) =>
-              update((p) => {
-                const way = p.ways?.find((x) => x.role === w.role);
-                const d = list.find((x) => x.id === id);
-                if (way && d) way.driver = d;
-              })
-            }
-          />
+          <div key={w.role} className="way-pick">
+            <SelectField
+              label={WAY_LABELS[w.role]}
+              node="driver"
+              value={w.driver?.id}
+              placeholder={`Choose a ${WAY_LABELS[w.role].toLowerCase()}…`}
+              options={list.map((d) => ({ value: d.id, label: `${d.brand} ${d.model}` }))}
+              onChange={(id) =>
+                setWay(
+                  w.role,
+                  list.find((x) => x.id === id),
+                )
+              }
+            />
+            {pair && (
+              <PairInfo
+                title={`With the ${w.role === 'tweeter' && chosen.mid ? 'midrange' : 'woofer'}`}
+                score={pair}
+              />
+            )}
+            {upper && <PairInfo title="With the tweeter" score={upper} />}
+            {others.length > 0 && (
+              <Suggestions
+                title={
+                  w.driver
+                    ? `Other ${w.role === 'tweeter' ? 'tweeters' : 'midranges'} that suit`
+                    : `${w.role === 'tweeter' ? 'Tweeters' : 'Midranges'} that suit`
+                }
+                partners={others}
+                onUse={(d) => setWay(w.role, d)}
+              />
+            )}
+          </div>
         );
       })}
+      {ways.length > 0 && (chosen.mid ?? chosen.tweeter) && (
+        <Suggestions
+          title={`Woofers that suit your ${chosen.mid ? 'midrange' : 'tweeter'}${fitsFormat ? ` (${format!.label.toLowerCase()} size)` : ''}`}
+          partners={suggestPartners('main', chosen, bank, 4, accept).filter(
+            (x) => x.driver.id !== project.driver?.id,
+          )}
+          onUse={(d) =>
+            update((p) => {
+              p.driver = d;
+              delete p.load.kind;
+            })
+          }
+        />
+      )}
       {ways.length > 0 && (
         <p className="small muted">
           Tweeters and midranges come from the bank and your imports (a JSON or CSV with{' '}

@@ -1,5 +1,12 @@
 import { FAMILY_LABELS, FAMILY_ORDERS, type FilterFamily } from '@boxwright/engine';
-import type { CrossoverChoice, Project, ProjectResult, SystemResult } from '@boxwright/project';
+import {
+  GRADE_LABELS,
+  pairScore,
+  type CrossoverChoice,
+  type Project,
+  type ProjectResult,
+  type SystemResult,
+} from '@boxwright/project';
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { hz } from '../lib/format.ts';
@@ -79,50 +86,67 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
 
       <section className="card">
         <h2>Crossover points</h2>
-        {sys.points.map((p, i) => (
-          <div key={i} className="field-grid">
-            <NumberField
-              label={`${sys.ways[i]!.label.split(':')[0]} → ${sys.ways[i + 1]!.label.split(':')[0]}`}
-              node="filters"
-              unit="Hz"
-              value={choice.points[i]?.freq}
-              auto={p.freq}
-              onChange={(v) =>
-                set((c) => {
-                  c.points[i] = { ...(c.points[i] ?? {}) };
-                  if (v === undefined) delete c.points[i].freq;
-                  else c.points[i].freq = v;
-                })
-              }
-            />
-            <SelectField
-              label="Type"
-              node="filters"
-              value={p.family}
-              options={FAMILIES.map((f) => ({ value: f, label: FAMILY_LABELS[f] }))}
-              onChange={(v) =>
-                set((c) => {
-                  c.points[i] = { ...(c.points[i] ?? {}), family: v };
-                  if (!FAMILY_ORDERS[v].includes(c.points[i].order ?? p.order)) {
-                    c.points[i].order = FAMILY_ORDERS[v].at(-1)!;
+        {sys.points.map((p, i) => {
+          const low = sys.ways[i]?.driver?.driver;
+          const high = sys.ways[i + 1]?.driver?.driver;
+          const role = sys.ways[i + 1]?.id;
+          const pair =
+            low && high && role && role !== 'main' ? pairScore(low, high, role) : undefined;
+          return (
+            <div key={i}>
+              {pair && (
+                <p className="small">
+                  <span className={`badge grade-${pair.grade}`}>
+                    {GRADE_LABELS[pair.grade]} · {pair.score}/100
+                  </span>{' '}
+                  usable window {hz(pair.window[0])} to {hz(pair.window[1])}
+                </p>
+              )}
+              <div className="field-grid">
+                <NumberField
+                  label={`${sys.ways[i]!.label.split(':')[0]} → ${sys.ways[i + 1]!.label.split(':')[0]}`}
+                  node="filters"
+                  unit="Hz"
+                  value={choice.points[i]?.freq}
+                  auto={p.freq}
+                  onChange={(v) =>
+                    set((c) => {
+                      c.points[i] = { ...(c.points[i] ?? {}) };
+                      if (v === undefined) delete c.points[i].freq;
+                      else c.points[i].freq = v;
+                    })
                   }
-                })
-              }
-            />
-            <SelectField
-              label="Slope"
-              node="filters"
-              value={p.order}
-              options={FAMILY_ORDERS[p.family].map((o) => ({
-                value: o,
-                label: `${o * 6} dB/oct (order ${o})`,
-              }))}
-              onChange={(v) =>
-                set((c) => void (c.points[i] = { ...(c.points[i] ?? {}), order: v }))
-              }
-            />
-          </div>
-        ))}
+                />
+                <SelectField
+                  label="Type"
+                  node="filters"
+                  value={p.family}
+                  options={FAMILIES.map((f) => ({ value: f, label: FAMILY_LABELS[f] }))}
+                  onChange={(v) =>
+                    set((c) => {
+                      c.points[i] = { ...(c.points[i] ?? {}), family: v };
+                      if (!FAMILY_ORDERS[v].includes(c.points[i].order ?? p.order)) {
+                        c.points[i].order = FAMILY_ORDERS[v].at(-1)!;
+                      }
+                    })
+                  }
+                />
+                <SelectField
+                  label="Slope"
+                  node="filters"
+                  value={p.order}
+                  options={FAMILY_ORDERS[p.family].map((o) => ({
+                    value: o,
+                    label: `${o * 6} dB/oct (order ${o})`,
+                  }))}
+                  onChange={(v) =>
+                    set((c) => void (c.points[i] = { ...(c.points[i] ?? {}), order: v }))
+                  }
+                />
+              </div>
+            </div>
+          );
+        })}
       </section>
 
       <section className="card">

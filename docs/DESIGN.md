@@ -421,6 +421,21 @@ A "Filters" step (between Enclosure and Cutting) shapes the response of the chos
 
 **Still to come in lot 3**: passive crossovers (nodal analysis on the ZMA, standard parts), VituixCAD / WinISD importers, the first network connector and retailer links.
 
+### 10.10 Driver pairing
+
+Any driver can be chosen first, a tweeter included (picked from the search list, it starts a 2-way); the Ways card then ranks the bank's partners for the free roles, both ways round, and shows the score of each chosen pair with what decided it. Main-driver suggestions respect the format's size and leave out full-range drivers under 4″.
+
+`pairScore(low, high, role)` rates two neighbouring ways from datasheet values, out of 100:
+
+| Check | Rule | Points |
+|---|---|---|
+| Crossover window | lower driver up to c / cone diameter (it starts to beam), upper driver from 2 × Fs (tweeter) or 2 × its closed-chamber resonance, at least 200 Hz (midrange) | 40 for an octave or more; no window caps the score at 40 (poor), under 0.3 octave at 64 |
+| Sensitivity at 2.83 V | upper driver 0 to +6 dB above the lower one (a passive network can only lose level) | 30, less beyond +6 dB, nothing at −4.5 dB |
+| Spacing | centre-to-centre distance below the wavelength at the crossover | 15 |
+| Power | upper driver rated at least a quarter of the lower one | 15 |
+
+Grades: excellent ≥ 80, good ≥ 65, fair ≥ 45, poor below. The suggested crossover is the geometric middle of the window (midrange: near its bottom, at least 250 Hz); it is also the default crossover frequency. A midrange is scored against both its neighbours and keeps the weaker pair. Sensitivity comes from the datasheet (1 W figures converted to 2.83 V) or from the T/S efficiency. Different impedances are noted, not penalised.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

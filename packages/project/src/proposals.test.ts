@@ -10,6 +10,8 @@ import {
 } from '@boxwright/engine';
 import {
   ELECTRONICS_VOLUME,
+  pairScore,
+  suggestPartners,
   FORMATS,
   type FilterChoice,
   contextTargets,
@@ -343,5 +345,39 @@ describe('multi-way', () => {
     const r = computeProject(p);
     expect(r.system!.ways[0]!.source).toBe('model+frd');
     expect(r.system!.ways[0]!.splice).toBe(300);
+  });
+});
+
+describe('driver pairing', () => {
+  it('rates a 6.5″ woofer and a dome tweeter as a good pair, a 12″ woofer as a poor one', () => {
+    const good = pairScore(byModel('RS150-8'), byModel('SB26STAC-C000-4'), 'tweeter');
+    expect(good.grade).toMatch(/excellent|good/);
+    expect(good.freq).toBeGreaterThan(good.window[0]);
+    expect(good.freq).toBeLessThan(good.window[1]);
+    const bad = pairScore(byModel('UMII12-22'), byModel('ND25FA-4'), 'tweeter');
+    expect(bad.grade).toBe('poor');
+    expect(bad.checks[0]!.ok).toBe(false);
+  });
+
+  it('proposes partners in both directions, best first', () => {
+    const tweeters = suggestPartners('tweeter', { main: byModel('RS180-8') }, BANK, 3);
+    expect(tweeters.length).toBeGreaterThan(0);
+    expect(tweeters.every((t) => t.driver.kind === 'tweeter')).toBe(true);
+    const scores = tweeters.map((t) => t.score.score);
+    expect([...scores].sort((a, b) => b - a)).toEqual(scores);
+    const woofers = suggestPartners('main', { tweeter: byModel('DC28F-8') }, BANK, 5);
+    expect(woofers.every((w) => w.driver.kind !== 'tweeter')).toBe(true);
+    expect(woofers[0]!.score.score).toBeGreaterThanOrEqual(woofers.at(-1)!.score.score);
+  });
+
+  it('puts the default crossover inside the pair window', () => {
+    const p = newProject('p');
+    p.driver = byModel('RS180-8');
+    p.load = { kind: 'sealed', radiatorFace: 'rear' };
+    p.ways = [{ role: 'tweeter', driver: byModel('DC28F-8') }];
+    p.crossover = { mode: 'active', points: [] };
+    const r = computeProject(p);
+    const pair = pairScore(byModel('RS180-8'), byModel('DC28F-8'), 'tweeter');
+    expect(r.system!.points[0]!.freq).toBe(pair.freq);
   });
 });

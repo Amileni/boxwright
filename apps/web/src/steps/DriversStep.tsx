@@ -97,7 +97,7 @@ export function DriversStep({ result }: { result: ProjectResult }) {
 
   const results = useMemo(() => {
     const matches = filterEntries(lib.entries, query, origin, 200).filter(
-      (e) => driverOf(e)?.kind !== 'passive-radiator' && driverOf(e)?.kind !== 'tweeter',
+      (e) => driverOf(e)?.kind !== 'passive-radiator',
     );
     const sized = matches.filter((e) => {
       if (size === 'all') return true;
@@ -157,6 +157,20 @@ export function DriversStep({ result }: { result: ProjectResult }) {
     setMessage(undefined);
     try {
       const d = await lib.resolve(entry);
+      if (d.kind === 'tweeter') {
+        // A tweeter starts a 2-way (or replaces the tweeter): woofers that suit it
+        // are proposed in the Ways card below.
+        update((p) => {
+          const way = p.ways?.find((w) => w.role === 'tweeter');
+          if (way) way.driver = d;
+          else p.ways = [...(p.ways ?? []), { role: 'tweeter', driver: d }];
+          p.crossover ??= { mode: 'active', points: [] };
+        });
+        setMessage(
+          `${d.brand} ${d.model} is the tweeter. ${project.driver ? 'See how it suits your woofer below.' : 'Pick a woofer: suggestions below.'}`,
+        );
+        return;
+      }
       update((p) => {
         p.driver = d;
         delete p.load.kind;
@@ -309,7 +323,12 @@ export function DriversStep({ result }: { result: ProjectResult }) {
                 <li key={`${e.origin}:${e.id}`}>
                   <button
                     type="button"
-                    className={project.driver?.id === e.id ? 'result selected' : 'result'}
+                    className={
+                      project.driver?.id === e.id ||
+                      project.ways?.some((w) => w.driver?.id === e.id)
+                        ? 'result selected'
+                        : 'result'
+                    }
                     onClick={() => void pick(e)}
                     disabled={busy !== undefined}
                   >
@@ -317,6 +336,7 @@ export function DriversStep({ result }: { result: ProjectResult }) {
                       <strong>{e.brand}</strong> {e.model}
                       <SizeLine estimate={est} format={format} waiting={waiting} />
                     </span>
+                    {d?.kind === 'tweeter' && <span className="badge">tweeter</span>}
                     {e.impedance !== undefined && <span className="muted">{e.impedance} Ω</span>}
                     <span className={`badge badge-${e.origin}`}>{ORIGIN_LABELS[e.origin]}</span>
                     {busy === e.id && <span className="muted">loading…</span>}
@@ -447,7 +467,7 @@ export function DriversStep({ result }: { result: ProjectResult }) {
           </ul>
         </section>
       )}
-      {state?.sim && <WaysPanel result={result} />}
+      {(state?.sim || (project.ways ?? []).length > 0) && <WaysPanel result={result} />}
     </div>
   );
 }
