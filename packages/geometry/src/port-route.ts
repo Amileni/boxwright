@@ -33,6 +33,8 @@ export interface RouteInput {
   port: PortGeometry;
   /** Driver basket and magnet seen as a cylinder from the front, m. */
   driver?: { x: number; y: number; radius: number; depth: number };
+  /** Top of the space the port may use, from the bottom of the box (a chamber shelf), m. */
+  ceiling?: number;
 }
 
 export interface Leg {
@@ -109,6 +111,8 @@ export function sampleRoute(route: Pick<PortRoute, 'legs' | 'bendRadius' | 'star
 export function planPortRoute(input: RouteInput): PortRoute {
   const { box, thickness: t, port } = input;
   const { width: W, height: H, depth: D } = box.external;
+  // Inner top of the port's compartment, from the bottom.
+  const top = input.ceiling ?? H - t;
   const ro = port.throatRadius + port.wall;
   const mouthR = port.throatRadius + port.flare;
   const mouthOuter = mouthR + port.wall;
@@ -123,7 +127,7 @@ export function planPortRoute(input: RouteInput): PortRoute {
   // Room from the port axis to each inner wall, for a body of radius r.
   const room = (d: BendDirection, r: number) => {
     const [x, y] = [start[0], start[1]];
-    if (d === 'up') return H - t - y - r;
+    if (d === 'up') return top - y - r;
     if (d === 'down') return y - t - r;
     if (d === 'left') return x - t - r;
     return W - t - x - r;
@@ -136,7 +140,7 @@ export function planPortRoute(input: RouteInput): PortRoute {
       // Inside the box, against the walls.
       if (p[2] > t) {
         if (p[0] - ro < t - 1e-9 || p[0] + ro > W - t + 1e-9) return true;
-        if (p[1] - ro < t - 1e-9 || p[1] + ro > H - t + 1e-9) return true;
+        if (p[1] - ro < t - 1e-9 || p[1] + ro > top + 1e-9) return true;
         if (p[2] + ro > D - t + 1e-9) return true;
       }
       if (dr) {
@@ -156,7 +160,7 @@ export function planPortRoute(input: RouteInput): PortRoute {
     let clearance: number;
     if (mouthDir[2] === 1) clearance = inner(last.p[2]);
     else if (mouthDir[2] === -1) clearance = last.p[2] - t;
-    else if (mouthDir[1] === 1) clearance = H - t - last.p[1];
+    else if (mouthDir[1] === 1) clearance = top - last.p[1];
     else if (mouthDir[1] === -1) clearance = last.p[1] - t;
     else if (mouthDir[0] === -1) clearance = last.p[0] - t;
     else clearance = W - t - last.p[0];

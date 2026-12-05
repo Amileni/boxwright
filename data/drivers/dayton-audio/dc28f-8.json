@@ -103,5 +103,6 @@
       "status": "published"
     }
   },
-  "notes": "Usable from 1.3 kHz; crossover from 1.8 kHz (maker). Le measured at 10 kHz."
+  "back": "closed",
+  "notes": "Usable from 1.3 kHz; crossover from 1.8 kHz (maker). Le measured at 10 kHz. Damped rear chamber (closed back)."
 }

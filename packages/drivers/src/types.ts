@@ -122,5 +122,11 @@ export interface Driver {
   mechanical: Partial<Record<MechanicalParam, Sourced>>;
   curves?: { frd?: CurveRef; zma?: CurveRef };
   links?: DriverLink[];
+  /**
+   * Rear of the driver: "closed" (its own sealed chamber, like most dome
+   * tweeters and some midranges) or "open" (a cone basket, a ribbon). Unknown:
+   * tweeters are assumed closed, cones open.
+   */
+  back?: 'closed' | 'open';
   notes?: string;
 }

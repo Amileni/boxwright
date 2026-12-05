@@ -448,6 +448,23 @@ The values are fitted to the **acoustic** target of the way: its level times the
 
 Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the speaker; coils with their typical resistance), the polarity to wire, the impedance the amplifier sees (sum of the branches, with a warning under 3.2 Ω), a text parts list and the PDF. With RS150-8 + SB26STAC-C000-4 (models, no FRD) the 12 dB/oct sum stays within ±2 dB from 150 Hz to 15 kHz.
 
+### 10.12 Separating the drivers
+
+**What needs a chamber.** A driver with an **open back** (a cone basket, a ribbon) facing the woofer's box is pushed by the woofer's pressure: modulation, distortion, and a response the model does not predict. A **closed back** carries its own chamber. The driver record has `back: 'closed' | 'open'`; unknown, tweeters are assumed closed (most domes; a note says so) and cones open. Two woofers playing the same bass share the box.
+
+- **Tweeter**: nothing to build if closed back; open back, a warning (own small sealed chamber, never the woofer's box nor the midrange chamber).
+- **Midrange**: open back, it gets a closed chamber; closed back, nothing (simulated on an infinite baffle, as measured).
+- **Passive crossover**: may stay in the woofer's box, firmly fixed.
+
+**Midrange chamber** (`planChamber`, `packages/geometry/src/chamber.ts`). Volume asked: the user's, else Qtc 0.707 from the midrange's T/S, 0.5–4 L. Two styles:
+
+- *Partition* (default): a full-width shelf right under the midrange frame (the layout leaves one panel thickness + 15 mm between midrange and woofer), and a back wall when the chamber stops short of the box back. Depth = volume ÷ (inner width × height), never less than the deepest driver in it + 2 cm (the tweeter above shares the chamber); the driver bodies inside are subtracted from the air volume. The two panels join the cut list and the 3D view; the shelf is the ceiling of the woofer's compartment for the port route.
+- *Pipe*: the smallest common PVC drain pipe (75–200 mm, 3 mm walls) whose bore clears the midrange cutout by 4 mm, glued behind the cutout and closed by a cap; refused if longer than the box is deep or touching the woofer.
+
+The box is sized with the chamber's real displacement (air + walls), planned again until it settles, so the woofer keeps its net volume. The midrange is simulated in the chamber's real air volume. Its first standing wave (c / 2 × its longest inner dimension) is compared with the midrange band: inside it, fill the chamber loosely with wool; outside, line its walls.
+
+**Assembly.** The PDF gets an "Assembly and sealing" list: glued and sealed joints, sealed cable holes and terminal cup, damping (fill for sealed boxes, walls only for vented and radiator boxes), the chamber (shelf and back wall glued and sealed, or the pipe and its cap), the electronics plate gasket, and the open-back tweeter warning.
+
 ### 10.3 3D view (lot 2)
 
 - Mesh rebuilt from the model at each geometry change; `ViewState` reapplied by stable panel id (`front`, `back`, `left`…), so transparency survives recomputation.

@@ -102,7 +102,7 @@ export function importCsv(text: string, fileName = 'CSV file'): CsvImportResult 
     return { drivers, errors: ['Columns "brand" and "model" are required.'], warnings };
   }
   const unknown = header.filter(
-    (h) => !(h in COLUMNS) && !['brand', 'model', 'kind', 'source_url'].includes(h),
+    (h) => !(h in COLUMNS) && !['brand', 'model', 'kind', 'source_url', 'back'].includes(h),
   );
   if (unknown.length) warnings.push(`Ignored columns: ${unknown.join(', ')}`);
 
@@ -123,6 +123,7 @@ export function importCsv(text: string, fileName = 'CSV file'): CsvImportResult 
     const kindText = get('kind').toLowerCase();
     const kind = (KINDS as string[]).includes(kindText) ? (kindText as DriverKind) : 'woofer';
     const url = get('source_url');
+    const back = get('back').toLowerCase();
 
     const driver: Driver = {
       schemaVersion: 1,
@@ -142,6 +143,7 @@ export function importCsv(text: string, fileName = 'CSV file'): CsvImportResult 
       ts: {},
       electrical: {},
       mechanical: {},
+      ...(back === 'closed' || back === 'open' ? { back } : {}),
     };
 
     header.forEach((name, i) => {

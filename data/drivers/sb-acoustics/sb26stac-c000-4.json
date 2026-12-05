@@ -121,5 +121,6 @@
       "status": "published"
     }
   },
+  "back": "closed",
   "notes": "Dimensions from the datasheet drawing: cutout = rear body diameter, depth behind the faceplate. Power rated with a 2.6 kHz 12 dB/oct high-pass. Xmax = half of the published linear coil travel (1.2 mm p-p)."
 }

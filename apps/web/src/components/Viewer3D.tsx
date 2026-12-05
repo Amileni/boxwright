@@ -25,6 +25,9 @@ const OUTWARD: Record<PanelId, [number, number, number]> = {
   right: [1, 0, 0],
   top: [0, 1, 0],
   bottom: [0, -1, 0],
+  // Inner panels stay in place, the chamber back slides out of the back.
+  shelf: [0, 0, 0],
+  'chamber-back': [0, 0, -0.5],
 };
 
 interface MenuState {
@@ -160,6 +163,23 @@ function Parts({ result, box }: { result: ProjectResult; box: BoxResult }) {
           outer={d.outer}
           depth={d.depth}
         />,
+      );
+    }
+    // Midrange pipe chamber, glued behind its cutout.
+    const ch = result.chamber;
+    const midAt = layout.fronts.at(-1);
+    if (ch?.style === 'tube' && ch.tube && midAt) {
+      const t = result.panels?.[0]?.thickness ?? 0.018;
+      const len = ch.tube.length;
+      items.push(
+        <mesh
+          key="mid-pipe"
+          rotation={[Math.PI / 2, 0, 0]}
+          position={[midAt.x - W / 2, H / 2 - midAt.y, frontZ - t - len / 2]}
+        >
+          <cylinderGeometry args={[ch.tube.outer / 2, ch.tube.outer / 2, len, 40, 1, false]} />
+          <meshStandardMaterial color={ch.fits ? '#8f9aa8' : '#d9534f'} />
+        </mesh>,
       );
     }
     if (load.kind === 'vented' && result.portRoutes && result.portGeometry) {

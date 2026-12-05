@@ -124,6 +124,8 @@ export interface WayChoice extends WayMeasurements {
   driver?: Driver;
   /** Midrange: closed chamber behind it, m³ (taken from the box). */
   chamber?: number;
+  /** Midrange: chamber made by a partition (shelf) or a pipe. Default partition. */
+  chamberStyle?: 'partition' | 'tube';
 }
 
 export interface CrossoverPointChoice {

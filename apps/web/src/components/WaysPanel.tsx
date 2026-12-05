@@ -6,6 +6,7 @@ import {
   estimateSize,
   formatOf,
   isMidrange,
+  midChamber,
   pairScore,
   suggestPartners,
   type PairScore,
@@ -20,7 +21,7 @@ import {
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { useLibrary } from '../lib/library.ts';
 import { useApp } from '../lib/store.ts';
-import { hz } from '../lib/format.ts';
+import { hz, litres } from '../lib/format.ts';
 
 type WayCount = '1' | '2' | '3';
 
@@ -173,6 +174,13 @@ export function WaysPanel({ result }: { result: ProjectResult }) {
               />
             )}
             {upper && <PairInfo title="With the tweeter" score={upper} />}
+            {w.role === 'mid' && w.driver && <MidChamber result={result} />}
+            {w.role === 'tweeter' && w.driver?.back === 'open' && (
+              <p className="notice notice-warn small">
+                This tweeter has an open back: it needs its own small sealed chamber (see its
+                datasheet).
+              </p>
+            )}
             {others.length > 0 && (
               <Suggestions
                 title={
@@ -330,6 +338,69 @@ function MeasurementsRow({
         />
       </div>
       {message && <p className="small muted">{message}</p>}
+    </div>
+  );
+}
+
+/** Closed chamber of the midrange: style, volume, what it looks like (DESIGN.md, 10.12). */
+function MidChamber({ result }: { result: ProjectResult }) {
+  const project = useApp((s) => s.project);
+  const update = useApp((s) => s.update);
+  const way = project.ways?.find((w) => w.role === 'mid');
+  if (!way?.driver) return null;
+  if (way.driver.back === 'closed') {
+    return (
+      <p className="small muted">
+        Closed back: this midrange carries its own chamber, nothing to build behind it.
+      </p>
+    );
+  }
+  const ch = result.chamber;
+  const set = (change: (w: NonNullable<typeof way>) => void) =>
+    update((p) => {
+      const w = p.ways?.find((x) => x.role === 'mid');
+      if (w) change(w);
+    });
+  return (
+    <div className="chamber">
+      <Choice<'partition' | 'tube'>
+        label="Midrange chamber"
+        node="geometry"
+        value={way.chamberStyle ?? 'partition'}
+        options={[
+          {
+            value: 'partition',
+            label: 'Partition',
+            detail: 'A shelf under the midrange (and a back wall): panels in the cut list',
+          },
+          {
+            value: 'tube',
+            label: 'Pipe',
+            detail: 'A PVC drain pipe glued behind the midrange, closed by a cap',
+          },
+        ]}
+        onChange={(v) => set((w) => void (w.chamberStyle = v))}
+      />
+      <NumberField
+        label="Chamber volume"
+        node="geometry"
+        unit="L"
+        value={way.chamber}
+        auto={midChamber(way)}
+        hint="Air around the midrange; the default gives Qtc 0.707."
+        onChange={(v) => set((w) => (v === undefined ? delete w.chamber : (w.chamber = v)))}
+      />
+      {ch && (
+        <p className={ch.fits ? 'small' : 'notice notice-warn small'}>
+          {ch.style === 'partition'
+            ? `Shelf ${Math.round((ch.shelfY ?? 0) * 1000)} mm under the top, chamber ${Math.round((ch.depth ?? 0) * 1000)} mm deep${ch.backWall ? ' closed by a back wall' : ' (full depth)'}: ${litres(ch.volume)} of air.`
+            : ch.tube
+              ? `Pipe Ø ${Math.round(ch.tube.outer * 1000)} mm (inside ${Math.round(ch.tube.inner * 1000)} mm), ${Math.round(ch.tube.length * 1000)} mm long, plus its cap: ${litres(ch.volume)} of air.`
+              : ''}{' '}
+          {!ch.fits && ch.reason} First standing wave {Math.round(ch.resonance)} Hz: damp it with
+          wool. Glue and seal every joint, and the cable hole.
+        </p>
+      )}
     </div>
   );
 }

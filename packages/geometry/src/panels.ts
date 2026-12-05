@@ -1,3 +1,4 @@
+import type { Chamber } from './chamber.ts';
 import type { BoxResult, Dimensions, RadiatorFace } from './rectangular.ts';
 
 /**
@@ -7,7 +8,8 @@ import type { BoxResult, Dimensions, RadiatorFace } from './rectangular.ts';
  * the box, feet excluded), z from the front face (0) to the back (D).
  */
 
-export type PanelId = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+export type PanelId =
+  'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'shelf' | 'chamber-back';
 
 /**
  * - butt: front and back overlap the sides; top and bottom fit between the sides.
@@ -52,8 +54,8 @@ export interface LayoutInput {
   box: BoxResult;
   thickness: number;
   driverOuter: number;
-  /** Other front drivers (tweeter, midrange), top first. */
-  fronts?: { outer: number; cutout: number }[];
+  /** Other front drivers (tweeter, midrange), top first; `gapBelow` leaves room under it (a shelf). */
+  fronts?: { outer: number; cutout: number; gapBelow?: number }[];
   /** Driver offset from the automatic position: x to the right, y downwards, m. */
   driverOffset?: { x: number; y: number };
   port?: {
@@ -73,12 +75,14 @@ export function baffleLayout(input: LayoutInput): BaffleLayout {
   // the upper part of the front when alone), port(s) at the bottom.
   const fronts: { x: number; y: number }[] = [];
   let bottom = 0.005;
+  let gap = 0.012;
   for (const d of input.fronts ?? []) {
-    const y = bottom + 0.012 + d.outer / 2;
+    const y = bottom + gap + d.outer / 2;
     fronts.push({ x: W / 2, y });
     bottom = y + d.outer / 2;
+    gap = d.gapBelow ?? 0.012;
   }
-  const first = fronts.length ? bottom + 0.012 + r : Math.max(r + 0.02, H * 0.38);
+  const first = fronts.length ? bottom + gap + r : Math.max(r + 0.02, H * 0.38);
   // Ways stay close together (less lobing at the crossover).
   const driver = { x: W / 2 + off.x, y: first + off.y };
   const ports: { x: number; y: number }[] = [];
@@ -103,7 +107,7 @@ export function baffleLayout(input: LayoutInput): BaffleLayout {
 
 /** Panels with their cut sizes and holes. */
 export function boxPanels(
-  input: LayoutInput & { joinery: Joinery; driverCutout: number },
+  input: LayoutInput & { joinery: Joinery; driverCutout: number; chamber?: Chamber },
 ): Panel[] {
   const { width: W, height: H, depth: D } = input.box.external;
   const t = input.thickness;
@@ -161,6 +165,37 @@ export function boxPanels(
     ),
   ];
   const panel = (id: PanelId) => panels.find((p) => p.id === id)!;
+
+  // Midrange chamber: a shelf between the sides, and a back wall if it stops
+  // short of the box back (DESIGN.md, section 10.12).
+  const ch = input.chamber;
+  if (ch?.style === 'partition' && ch.shelfY !== undefined && ch.depth !== undefined) {
+    const wi = W - 2 * t;
+    const yShelf = H - ch.shelfY - t / 2;
+    panels.push(
+      make(
+        'shelf',
+        'Midrange chamber floor',
+        [wi, ch.depth],
+        [W / 2, yShelf, t + ch.depth / 2],
+        [wi, t, ch.depth],
+      ),
+    );
+    panels.at(-1)!.bevelled = false;
+    if (ch.backWall && ch.height !== undefined) {
+      const yBack = H - t - ch.height / 2;
+      panels.push(
+        make(
+          'chamber-back',
+          'Midrange chamber back',
+          [wi, ch.height],
+          [W / 2, yBack, t + ch.depth + t / 2],
+          [wi, ch.height, t],
+        ),
+      );
+      panels.at(-1)!.bevelled = false;
+    }
+  }
 
   panel('front').holes.push({
     kind: 'driver',

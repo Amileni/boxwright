@@ -99,6 +99,7 @@ export const projectSchema = z.object({
         role: z.enum(['mid', 'tweeter']),
         driver: driverSchema.optional(),
         chamber: z.number().positive().optional(),
+        chamberStyle: z.enum(['partition', 'tube']).optional(),
       }),
     )
     .max(2)

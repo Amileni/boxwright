@@ -31,7 +31,7 @@ import {
   type FilterFamily,
   type SystemResponse,
 } from '@boxwright/engine';
-import type { BaffleLayout, BoxResult } from '@boxwright/geometry';
+import type { BaffleLayout, BoxResult, Chamber } from '@boxwright/geometry';
 import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
@@ -210,6 +210,8 @@ export interface SystemInput {
   mainSpl: number[];
   mainImpedance: number[];
   mainImpedancePhase: number[];
+  /** Midrange chamber as built (its air volume drives the midrange simulation). */
+  chamber?: Chamber;
   /** F3 of the box and the order of its roll-off (2 sealed, 4 vented / radiator). */
   mainF3?: number;
   mainOrder?: number;
@@ -359,8 +361,15 @@ function system(input: SystemInput): SystemResult | undefined {
       simZ = tw.impedance;
       simZPhase = tw.impedancePhase;
     } else if (state?.sim) {
-      // Tweeter: closed back, as on its datasheet. Midrange: its own chamber.
-      const vb = way.role === 'mid' ? midChamber(way) : Math.max(0.05, 50 * state.sim.vas);
+      // Tweeter: closed back, as on its datasheet. Midrange: its own chamber as
+      // built, or none if its back is closed (measured that way: infinite baffle).
+      const free = Math.max(0.05, 50 * state.sim.vas);
+      const vb =
+        way.role === 'mid'
+          ? way.driver?.back === 'closed'
+            ? free
+            : (input.chamber?.volume ?? midChamber(way))
+          : free;
       const r = simulate(state.sim, { kind: 'sealed', vb }, { freqs: freq });
       simSpl = r.spl;
       simZ = r.impedance;
@@ -386,6 +395,25 @@ function system(input: SystemInput): SystemResult | undefined {
   }
 
   const choice: CrossoverChoice = project.crossover ?? { mode: 'active', points: [] };
+
+  // Rear of the drivers (DESIGN.md, section 10.12).
+  for (const way of extra) {
+    const d = way.driver;
+    if (!d) continue;
+    if (way.role === 'tweeter' && d.back === 'open') {
+      notes.push(
+        `${d.brand} ${d.model} has an open back: give it its own small sealed chamber (see its datasheet), never the woofer's box${extra.some((w) => w.role === 'mid') ? ' or the midrange chamber' : ''}.`,
+      );
+    }
+    if (way.role === 'tweeter' && d.back === undefined) {
+      notes.push(
+        `${d.brand} ${d.model}: closed back assumed (most dome tweeters); check its datasheet.`,
+      );
+    }
+    if (way.role === 'mid' && d.back === 'closed') {
+      notes.push(`${d.brand} ${d.model} has a closed back: it needs no chamber in the box.`);
+    }
+  }
   const passive = choice.mode === 'passive';
   // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
   const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
@@ -400,6 +428,20 @@ function system(input: SystemInput): SystemResult | undefined {
       order: family === 'LR' && order % 2 ? order + 1 : order,
     };
   });
+
+  // Midrange chamber: does it fit, and where is its first standing wave?
+  const ch = input.chamber;
+  if (ch) {
+    if (!ch.fits) notes.push(`Midrange chamber: ${ch.reason ?? 'it does not fit.'}`);
+    else if (ch.reason) notes.push(`Midrange chamber: ${ch.reason}`);
+    const lo = points[0]?.freq ?? 300;
+    const hi = points[1]?.freq ?? 3000;
+    notes.push(
+      ch.resonance > lo / 1.5 && ch.resonance < hi * 1.5
+        ? `Midrange chamber: its first standing wave (${Math.round(ch.resonance)} Hz) falls in the midrange band; fill it loosely with wool or polyester fibre, not packed.`
+        : `Midrange chamber: line its walls with wool or felt (first standing wave ${Math.round(ch.resonance)} Hz, outside the midrange band).`,
+    );
+  }
 
   // Baffle step: the expected curve keeps the share the placement leaves in
   // (near a wall, half: the wall gives the rest back), like single-driver filters.

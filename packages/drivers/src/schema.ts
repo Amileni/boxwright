@@ -65,6 +65,7 @@ export const driverSchema = z
         z.object({ vendor: z.string(), url: z.string().url(), retrievedAt: z.string().optional() }),
       )
       .optional(),
+    back: z.enum(['closed', 'open']).optional(),
     notes: z.string().optional(),
   })
   .superRefine((d, ctx) => {

@@ -226,6 +226,10 @@ export async function reportPdf(
       10,
     );
   }
+  // Assembly: what keeps the box airtight (DESIGN.md, section 10.12).
+  y -= 8;
+  line('Assembly and sealing', 13, bold);
+  for (const t of assemblyNotes(project, result)) line(`- ${t}`, 9);
   y -= 8;
   line(
     `Cut list (${project.build?.speakers ?? 2} speakers, kerf ${mm(cut.options.kerf)} mm)`,
@@ -298,4 +302,39 @@ export async function reportPdf(
     );
   });
   return doc.save();
+}
+
+/** Airtightness and damping instructions for the PDF. */
+export function assemblyNotes(project: Project, result: ProjectResult): string[] {
+  const out = [
+    'Glue every joint and run a bead of sealant along the inside edges: the tuning assumes an airtight box.',
+    'Seal the cable holes and the terminal cup (sealant or hot glue).',
+  ];
+  const load = result.selected?.load.kind;
+  out.push(
+    load === 'sealed'
+      ? 'Damping: fill the box loosely with wool or polyester fibre.'
+      : 'Damping: line the walls with wool or felt; keep the port or radiator free.',
+  );
+  const ch = result.chamber;
+  if (ch?.style === 'partition') {
+    out.push(
+      `Midrange chamber: glue the shelf${ch.backWall ? ' and its back wall' : ''} on every edge, seal the corners and the cable hole; fill it loosely with wool.`,
+    );
+  } else if (ch?.style === 'tube' && ch.tube) {
+    out.push(
+      `Midrange chamber: PVC pipe ${Math.round(ch.tube.outer * 1000)} mm, ${Math.round(ch.tube.length * 1000)} mm long, glued and sealed behind the midrange cutout, closed by a glued cap; fill it loosely with wool.`,
+    );
+  }
+  for (const w of project.ways ?? []) {
+    if (w.role === 'tweeter' && w.driver?.back === 'open') {
+      out.push('The tweeter has an open back: close it with its own small sealed chamber.');
+    }
+  }
+  if (project.filters?.electronics === 'inside') {
+    out.push(
+      'Electronics plate: screw it over its cut-out with a gasket, so the box stays airtight.',
+    );
+  }
+  return out;
 }

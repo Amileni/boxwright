@@ -59,6 +59,8 @@ export interface BoxInput {
   margin?: number;
   /** Volume taken by bracing and other parts, m³. */
   extraVolume?: number;
+  /** Extra front height between stacked drivers (room for a shelf), m. */
+  extraHeight?: number;
   /** Material density, kg/m³, for the mass estimate. */
   density?: number;
 }
@@ -151,7 +153,9 @@ export function sizeRectangularBox(input: BoxInput): BoxResult {
     min.width = Math.max(min.width, ...all.map((d) => d.outerDiameter + 2 * margin));
     min.height = Math.max(
       min.height,
-      all.reduce((s, d) => s + d.outerDiameter, 0) + (all.length + 1) * margin,
+      all.reduce((s, d) => s + d.outerDiameter, 0) +
+        (all.length + 1) * margin +
+        (input.extraHeight ?? 0),
     );
     for (const d of fronts) min.depth = Math.max(min.depth, d.depth + 0.02 + t);
   }

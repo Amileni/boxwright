@@ -31,6 +31,8 @@ import {
 import {
   baffleLayout,
   boxPanels,
+  planChamber,
+  type Chamber,
   planPortRoute,
   type LayoutInput,
   type PortGeometry,
@@ -46,7 +48,7 @@ import {
 import { ELECTRONICS_VOLUME, designFilters, type FilterResult } from './filters.ts';
 import { computeSystem, midChamber, orderedWays, type SystemResult } from './system.ts';
 import { effectiveTargets } from './targets.ts';
-import type { LoadChoice, Project } from './types.ts';
+import type { LoadChoice, Project, WayChoice } from './types.ts';
 
 export interface DriverState {
   driver: Driver;
@@ -163,24 +165,42 @@ export interface ProjectResult {
   electronicsVolume?: number;
   /** Several ways, or one with its FRD: per-way responses and their sum. */
   system?: SystemResult;
+  /** Closed chamber of the midrange (partition or pipe). */
+  chamber?: Chamber;
   /** Other front drivers, top first, matching `layout.fronts` (for the 3D view). */
   fronts?: { outer: number; depth: number }[];
 }
 
-/** Footprint on the front of the other ways, top first (tweeter, then midrange). */
-function frontWays(project: Project) {
+/** Does this midrange need a closed chamber in the box? (open back: a cone basket) */
+export const needsChamber = (w: WayChoice | undefined): w is WayChoice =>
+  !!w && w.role === 'mid' && !!w.driver && w.driver.back !== 'closed';
+
+/**
+ * Footprint on the front of the other ways, top first (tweeter, then midrange).
+ * With a midrange chamber, the chamber's displacement replaces the bodies inside
+ * it (partition: midrange and tweeter; pipe: the midrange).
+ */
+function frontWays(
+  project: Project,
+  chamber?: { displacement: number; partition: boolean; gap?: number },
+) {
   return [...orderedWays(project)]
     .reverse()
     .filter((w) => w.driver)
     .map((w) => {
       const mech = estimateMechanical(w.driver!).mechanical;
       const outer = mech.outerDiameter?.value ?? (w.role === 'tweeter' ? 0.1 : 0.12);
+      const body = mech.displacementVolume?.value ?? 0;
+      let displacementVolume = body;
+      if (chamber && w.role === 'mid') displacementVolume = chamber.displacement;
+      else if (chamber?.partition && w.role === 'tweeter') displacementVolume = 0;
       return {
         outerDiameter: outer,
         cutoutDiameter: mech.cutoutDiameter?.value ?? outer * 0.8,
         depth: mech.depth?.value ?? (w.role === 'tweeter' ? 0.03 : 0.06),
-        displacementVolume:
-          (mech.displacementVolume?.value ?? 0) + (w.role === 'mid' ? midChamber(w) : 0),
+        displacementVolume,
+        body,
+        ...(w.role === 'mid' && chamber?.gap ? { gapBelow: chamber.gap } : {}),
       };
     });
 }
@@ -241,30 +261,80 @@ export function computeProject(
       : f.mode;
     result.electronicsVolume = f.electronicsVolume ?? ELECTRONICS_VOLUME[kind];
   }
-  const fronts = frontWays(project);
-  if (fronts.length)
-    result.fronts = fronts.map((f) => ({ outer: f.outerDiameter, depth: f.depth }));
-  result.box = sizeBox(driver.driver, selected.load, {
-    ...(fronts.length ? { frontDrivers: fronts } : {}),
-    ...(result.electronicsVolume ? { extraVolume: result.electronicsVolume } : {}),
-    thickness: project.enclosure.thickness ?? 0.018,
-    ratios: project.enclosure.ratios,
-    locked: project.enclosure.locked,
-    face: project.load.radiatorFace,
-    ...(density ? { density } : {}),
-  });
-
-  const box = result.box;
   const thickness = project.enclosure.thickness ?? 0.018;
   const mech = estimateMechanical(driver.driver).mechanical;
   const load = selected.load;
-  const layoutInput: LayoutInput = {
-    box,
-    thickness,
-    driverOuter: mech.outerDiameter?.value ?? 0.1,
-    ...(fronts.length
-      ? { fronts: fronts.map((f) => ({ outer: f.outerDiameter, cutout: f.cutoutDiameter })) }
-      : {}),
+
+  // Midrange chamber (DESIGN.md, section 10.12): sized from the box, which it
+  // enlarges, so plan it twice when its real size differs from the guess.
+  const midWay = project.ways?.find((w) => w.role === 'mid');
+  const chambered = needsChamber(midWay) ? midWay : undefined;
+  const partition = (chambered?.chamberStyle ?? 'partition') === 'partition';
+  const shelfGap = chambered && partition ? thickness + 0.015 : undefined;
+  const wanted = chambered ? (chambered.chamber ?? midChamber(chambered)) : 0;
+  let chamberDisp = wanted * 1.15;
+  let fronts = frontWays(project);
+  let box!: BoxResult;
+  let layoutInput!: LayoutInput;
+  for (let pass = 0; pass < 3; pass++) {
+    fronts = frontWays(
+      project,
+      chambered
+        ? { displacement: chamberDisp, partition, ...(shelfGap ? { gap: shelfGap } : {}) }
+        : undefined,
+    );
+    box = sizeBox(driver.driver, selected.load, {
+      ...(fronts.length ? { frontDrivers: fronts } : {}),
+      ...(shelfGap ? { extraHeight: shelfGap - 0.012 } : {}),
+      ...(result.electronicsVolume ? { extraVolume: result.electronicsVolume } : {}),
+      thickness,
+      ratios: project.enclosure.ratios,
+      locked: project.enclosure.locked,
+      face: project.load.radiatorFace,
+      ...(density ? { density } : {}),
+    });
+    layoutInput = {
+      box,
+      thickness,
+      driverOuter: mech.outerDiameter?.value ?? 0.1,
+      ...(fronts.length
+        ? {
+            fronts: fronts.map((f) => ({
+              outer: f.outerDiameter,
+              cutout: f.cutoutDiameter,
+              ...(f.gapBelow ? { gapBelow: f.gapBelow } : {}),
+            })),
+          }
+        : {}),
+      ...(project.enclosure.driverOffset ? { driverOffset: project.enclosure.driverOffset } : {}),
+    };
+    if (!chambered) break;
+    const lay = baffleLayout(layoutInput);
+    const midFront = fronts.at(-1)!;
+    const tw = fronts.length > 1 ? fronts[0] : undefined;
+    result.chamber = planChamber({
+      box,
+      thickness,
+      mid: {
+        y: lay.fronts.at(-1)!.y,
+        outer: midFront.outerDiameter,
+        cutout: midFront.cutoutDiameter,
+        depth: midFront.depth,
+      },
+      wooferTop: lay.driver.y - (mech.outerDiameter?.value ?? 0.1) / 2,
+      deepest: Math.max(midFront.depth, partition && tw ? tw.depth : 0),
+      volume: wanted,
+      bodies: midFront.body + (partition && tw ? tw.body : 0),
+      style: partition ? 'partition' : 'tube',
+    });
+    if (Math.abs(result.chamber.displacement - chamberDisp) < 0.02 * selected.load.vb) break;
+    chamberDisp = result.chamber.displacement;
+  }
+  result.box = box;
+  if (fronts.length)
+    result.fronts = fronts.map((f) => ({ outer: f.outerDiameter, depth: f.depth }));
+  layoutInput = {
+    ...layoutInput,
     ...(project.enclosure.driverOffset ? { driverOffset: project.enclosure.driverOffset } : {}),
     ...(load.kind === 'vented'
       ? { port: { diameter: load.port.diameter, count: load.port.count } }
@@ -291,6 +361,7 @@ export function computeProject(
         entry,
         length: load.port.length,
         port: geometry,
+        ...(result.chamber?.style === 'partition' ? { ceiling: result.chamber.ceiling } : {}),
         driver: {
           x: result.layout!.driver.x,
           y: result.layout!.driver.y,
@@ -313,6 +384,7 @@ export function computeProject(
     ...layoutInput,
     joinery: project.enclosure.joinery ?? 'butt',
     driverCutout: mech.cutoutDiameter?.value ?? 0.09,
+    ...(result.chamber ? { chamber: result.chamber } : {}),
   });
   result.baffle = baffleCorrection(selected.response.freq, {
     width: box.external.width,
@@ -331,6 +403,7 @@ export function computeProject(
       mainImpedancePhase: selected.response.impedancePhase,
       ...(selected.f3 ? { mainF3: selected.f3 } : {}),
       mainOrder: selected.kind === 'sealed' ? 2 : 4,
+      ...(result.chamber ? { chamber: result.chamber } : {}),
       freq: selected.response.freq,
       box,
       layout: result.layout,

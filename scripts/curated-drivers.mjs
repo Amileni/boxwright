@@ -592,7 +592,9 @@ const D = [
       depth: 40,
     },
     sens: [89, '1 W / 1 m'],
-    notes: 'Usable from 1.3 kHz; crossover from 1.8 kHz (maker). Le measured at 10 kHz.',
+    back: 'closed',
+    notes:
+      'Usable from 1.3 kHz; crossover from 1.8 kHz (maker). Le measured at 10 kHz. Damped rear chamber (closed back).',
   },
   {
     brand: 'SB Acoustics',
@@ -618,6 +620,7 @@ const D = [
     },
     linearTravelPP: 1.2,
     sens: [91.5, '2.83 V / 1 m'],
+    back: 'closed',
     notes:
       'Dimensions from the datasheet drawing: cutout = rear body diameter, depth behind the faceplate. Power rated with a 2.6 kHz 12 dB/oct high-pass.',
   },
@@ -813,6 +816,7 @@ function build(item, kind) {
       status: 'published',
     };
   }
+  if (item.back) d.back = item.back;
   if (item.notes) d.notes = item.notes;
   if (item.linearTravelPP) {
     d.notes =

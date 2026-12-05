@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseCurve, parseDriver, type Driver } from '@boxwright/drivers';
-import { isWatertight, portMesh } from '@boxwright/geometry';
+import { isWatertight, portMesh, sampleRoute } from '@boxwright/geometry';
 import {
   STOCK,
   STANDARD_CAPACITORS,
@@ -388,6 +388,47 @@ describe('passive crossover', () => {
     const p = passive(2);
     p.crossover!.points = [];
     expect(computeProject(p).system!.points[0]!.order).toBe(2);
+  });
+});
+
+describe('three ways and the midrange chamber', () => {
+  function threeWay(style: 'partition' | 'tube') {
+    const p = newProject('p');
+    p.context = { environment: 'indoor', roomSize: 'large', listening: 'quiet', format: 'floor' };
+    p.driver = byModel('RS225-8');
+    p.load = { kind: 'vented', radiatorFace: 'rear', portStyle: 'printed' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [
+      { role: 'mid', driver: byModel('ND105-8'), chamberStyle: style, chamber: 0.002 },
+      { role: 'tweeter', driver: byModel('SB26STAC-C000-4') },
+    ];
+    p.crossover = { mode: 'active', points: [] };
+    return p;
+  }
+
+  it('builds a partition: panels in the cut list, net volume kept, port under the shelf', () => {
+    const r = computeProject(threeWay('partition'));
+    expect(r.chamber!.fits).toBe(true);
+    expect(r.chamber!.volume).toBeGreaterThanOrEqual(0.002 - 1e-6);
+    expect(r.panels!.map((x) => x.id)).toContain('shelf');
+    expect(r.box!.netVolume).toBeCloseTo(r.selected!.load.vb, 4);
+    const route = r.portRoutes![0]!;
+    const top = Math.max(...sampleRoute(route).map((s) => s.p[1]));
+    expect(top).toBeLessThanOrEqual(r.chamber!.ceiling);
+  });
+
+  it('skips the chamber for a closed-back midrange', () => {
+    const p = threeWay('partition');
+    p.ways![0]!.driver = { ...p.ways![0]!.driver!, back: 'closed' };
+    const r = computeProject(p);
+    expect(r.chamber).toBeUndefined();
+    expect(r.panels!.map((x) => x.id)).not.toContain('shelf');
+  });
+
+  it('sizes a pipe instead when asked', () => {
+    const r = computeProject(threeWay('tube'));
+    expect(r.chamber!.style).toBe('tube');
+    expect(r.chamber!.tube!.length).toBeGreaterThan(0.06);
   });
 });
 
