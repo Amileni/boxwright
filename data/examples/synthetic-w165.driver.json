@@ -21,12 +21,12 @@
     "qms":  { "value": 3.964,    "unit": "",     "source": "model", "status": "derived" },
     "qes":  { "value": 0.52,     "unit": "",     "source": "model", "status": "derived" },
     "qts":  { "value": 0.459,    "unit": "",     "source": "model", "status": "derived" },
-    "vas":  { "value": 0.02661,  "unit": "m^3",  "source": "model", "status": "derived" }
+    "vas":  { "value": 0.02718,  "unit": "m^3",  "source": "model", "status": "derived" }
   },
   "electrical": {
     "zNominal":    { "value": 8,    "unit": "ohm",   "source": "model", "status": "published" },
     "powerRms":    { "value": 60,   "unit": "W",     "source": "model", "status": "published" },
-    "sensitivity": { "value": 86.5, "unit": "dB SPL @ 2.83 V / 1 m", "source": "model", "status": "derived" }
+    "sensitivity": { "value": 89.0, "unit": "dB SPL @ 2.83 V / 1 m, half-space", "source": "model", "status": "derived" }
   },
   "mechanical": {
     "outerDiameter":  { "value": 0.170, "unit": "m", "source": "model", "status": "published" },

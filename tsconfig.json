@@ -1,4 +1,11 @@
 {
   "files": [],
-  "references": [{ "path": "packages/units" }, { "path": "apps/web" }]
+  "references": [
+    { "path": "packages/units" },
+    { "path": "packages/drivers" },
+    { "path": "packages/engine" },
+    { "path": "packages/geometry" },
+    { "path": "packages/project" },
+    { "path": "apps/web" }
+  ]
 }

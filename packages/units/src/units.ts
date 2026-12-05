@@ -18,7 +18,9 @@ export type Quantity =
   | 'power'
   | 'speed'
   | 'temperature'
-  | 'density';
+  | 'density'
+  | 'level'
+  | 'ratio';
 
 export interface UnitDef {
   quantity: Quantity;
@@ -76,6 +78,10 @@ export const UNITS = {
   Tm: { quantity: 'forceFactor', symbol: 'T·m', factor: 1 },
   m_per_s: { quantity: 'speed', symbol: 'm/s', factor: 1 },
   kg_per_m3: { quantity: 'density', symbol: 'kg/m³', factor: 1 },
+
+  // level (dB, kept as is)
+  dB: { quantity: 'level', symbol: 'dB', factor: 1 },
+  ratio: { quantity: 'ratio', symbol: '', factor: 1 },
 
   // temperature (SI here: °C, the engine only uses it as an input)
   C: { quantity: 'temperature', symbol: '°C', factor: 1 },

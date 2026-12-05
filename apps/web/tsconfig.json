@@ -13,6 +13,18 @@
       "path": "../../packages/units"
     },
     {
+      "path": "../../packages/drivers"
+    },
+    {
+      "path": "../../packages/engine"
+    },
+    {
+      "path": "../../packages/geometry"
+    },
+    {
+      "path": "../../packages/project"
+    },
+    {
       "path": "./tsconfig.node.json"
     }
   ]

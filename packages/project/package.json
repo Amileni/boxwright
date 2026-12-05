@@ -1,0 +1,18 @@
+{
+  "name": "@boxwright/project",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Project model, schema and migrations, context-to-target rules, calculation pipeline and dependency graph.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@boxwright/drivers": "*",
+    "@boxwright/engine": "*",
+    "@boxwright/geometry": "*",
+    "zod": "^4.6.7"
+  }
+}

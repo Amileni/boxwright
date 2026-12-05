@@ -1,0 +1,16 @@
+{
+  "name": "@boxwright/engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Acoustic engine: lumped-element simulation of sealed, vented and passive-radiator enclosures, alignments, recommendation.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@boxwright/drivers": "*",
+    "@boxwright/units": "*"
+  }
+}

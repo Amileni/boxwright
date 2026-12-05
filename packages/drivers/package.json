@@ -1,0 +1,16 @@
+{
+  "name": "@boxwright/drivers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Driver data model, validation, derivation of missing parameters, file importers and remote sources.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "@boxwright/units": "*",
+    "zod": "^4.6.7"
+  }
+}

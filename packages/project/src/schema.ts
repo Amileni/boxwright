@@ -1,0 +1,94 @@
+import { driverSchema } from '@boxwright/drivers';
+import { GOLDEN_RATIOS } from '@boxwright/geometry';
+import { z } from 'zod';
+import type { Project } from './types.ts';
+
+const dims = z.object({
+  width: z.number().positive(),
+  height: z.number().positive(),
+  depth: z.number().positive(),
+});
+
+export const projectSchema = z.object({
+  schemaVersion: z.literal(1),
+  id: z.string().min(1),
+  name: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  context: z.object({
+    environment: z.enum(['indoor', 'outdoor']).optional(),
+    roomSize: z.enum(['small', 'large', 'custom']).optional(),
+    room: dims.optional(),
+    listening: z.enum(['quiet', 'party']).optional(),
+  }),
+  targets: z.object({
+    fLow: z.number().positive().optional(),
+    spl: z.number().optional(),
+    power: z.number().positive().optional(),
+    maxVolume: z.number().positive().optional(),
+    priority: z.enum(['extension', 'output', 'compact']).optional(),
+  }),
+  driver: driverSchema.optional(),
+  load: z.object({
+    kind: z.enum(['sealed', 'vented', 'passive-radiator']).optional(),
+    vb: z.number().positive().optional(),
+    fb: z.number().positive().optional(),
+    portDiameter: z.number().positive().optional(),
+    portCount: z.number().int().min(1).max(4).optional(),
+    radiatorCount: z.number().int().min(1).max(4).optional(),
+    radiatorFace: z.enum(['rear', 'bottom', 'left', 'right']),
+    radiator: z
+      .object({
+        sd: z.number().positive(),
+        mms: z.number().positive(),
+        cms: z.number().positive(),
+        qms: z.number().positive(),
+        xmax: z.number().positive().optional(),
+        label: z.string().optional(),
+      })
+      .optional(),
+  }),
+  enclosure: z.object({
+    shape: z.literal('rectangular'),
+    materialId: z.string().optional(),
+    thickness: z.number().positive().optional(),
+    ratios: dims,
+    locked: dims.partial(),
+  }),
+});
+
+export type ProjectParseResult = { ok: true; project: Project } | { ok: false; errors: string[] };
+
+/** Validate a project file (`.boxwright.json`), applying migrations first. */
+export function parseProject(input: unknown): ProjectParseResult {
+  const migrated = migrate(input);
+  const r = projectSchema.safeParse(migrated);
+  if (r.success) return { ok: true, project: r.data as Project };
+  return {
+    ok: false,
+    errors: r.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`),
+  };
+}
+
+/** Schema migrations. Version 1 is the first one: nothing to migrate yet. */
+function migrate(input: unknown): unknown {
+  return input;
+}
+
+export function newProject(
+  id: string,
+  name = 'Untitled speaker',
+  now = new Date().toISOString(),
+): Project {
+  return {
+    schemaVersion: 1,
+    id,
+    name,
+    createdAt: now,
+    updatedAt: now,
+    context: {},
+    targets: {},
+    load: { radiatorFace: 'rear' },
+    enclosure: { shape: 'rectangular', ratios: { ...GOLDEN_RATIOS }, locked: {} },
+  };
+}

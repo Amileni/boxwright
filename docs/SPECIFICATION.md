@@ -197,6 +197,8 @@ There is no official public API covering drivers. Do not depend on a single sour
 
 **[Proposal]** Context → drivers → loading → enclosure and placement → crossover → enclosure simulation → room simulation → cutting → export. Any change recomputes the downstream steps. Projects can be saved, duplicated and compared.
 
+**[Request]** Light and dark themes. The number of a step is shown inverted (filled) once that step is completely filled in.
+
 ### 9.2 Dynamic 3D view
 
 **[Request]**
@@ -285,4 +287,5 @@ There is no official public API covering drivers. Do not depend on a single sour
 | Driver sources | Manufacturers, French and European retailers, Parts Express |
 | 3D view | Complete speaker |
 | Materials | MDF, birch plywood and cheap common panels |
+| Interface | Light / dark theme switch; step number inverted when the step is complete |
 | Open driver data | Boxdex (CC0) loaded by the browser as a remote source, not republished (DESIGN.md, section 11.3) |

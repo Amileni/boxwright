@@ -315,6 +315,9 @@ Automatic initial layout: tweeter on top, minimum spacing, slight horizontal off
 
 Mobile: tabs for 3D / charts / parameters; long press = context menu.
 
+- **Theme**: System / Light / Dark switch in the header, remembered per browser (`localStorage`), applied before the first paint. Colours are CSS tokens redefined for each theme, charts included.
+- **Step completion**: the step number turns into a filled badge (inverted colours) once the step is complete (`stepComplete` in `packages/project`): context fully answered, a driver with simulation-ready data, a loading chosen, a material and thickness chosen with a box that fits.
+
 ### 10.2 Driver picker (lot 1)
 
 - Single search field: brand + model, fuzzy, instant (index built in memory).
@@ -390,7 +393,7 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 | Lot | Content | Done when |
 |---|---|---|
 | **0 — Skeleton** | Monorepo, MIT `LICENSE`, `DATA_LICENSE.md`, CI (lint / test / build), Pages deployment, empty React app, `units` package | Public URL shows the app |
-| **1 — MVP** | Driver schema + validators + importers (native JSON, CSV, FRD/ZMA, Boxdex if approved), driver picker, ~20 curated drivers + a few passive radiators, single solver (sealed, vented, passive radiator), loading recommendation, rectangular box (dimensions only), radiator placement rear / bottom with feet clearance, charts (SPL, Z, excursion, vent speed), projects in IndexedDB, 3 validation cases | Pick a driver → compared sealed / vented / radiator curves on the published site |
+| **1 — MVP** | Driver schema + validators + importers (native JSON, CSV, FRD/ZMA parser, Boxdex), driver picker over the three layers, single solver (sealed, vented, passive radiator), loading recommendation, rectangular box (dimensions and 2D drawing), radiator placement rear / bottom / sides with feet clearance, charts (SPL, Z, excursion, port speed / radiator excursion, max SPL, group delay), projects in IndexedDB with file export / import, light / dark theme, step completion badges, 4 internal validation cases | Pick a driver → compared sealed / vented / radiator curves on the published site |
 | **2** | Baffle placement + baffle step / diffraction, dynamic 3D + context menu, panels and joints, guillotine cutting (saws, store), PDF / SVG / CSV exports | Consistent 3D, net volume and cutting plan |
 | **3** | Multi-way, FRD / ZMA in the sum, active then passive crossovers, VituixCAD / WinISD importers if not done, first network connector, retailer links | Sum of ways with FRD / ZMA |
 | **4** | Room, multiple speakers, level map, outdoor | Comparison of placements |
@@ -402,7 +405,7 @@ Node script per source in `connectors/<source>/`: robots.txt check, rate limit, 
 
 | Risk | Mitigation |
 |---|---|
-| Small or legally fragile driver bank | Three-layer bank; first-class imports; explicit data licence; promotion through PRs |
+| Small or legally fragile driver bank | Three-layer bank; first-class imports; explicit data licence; promotion through PRs. Boxdex covers mostly large PA, car and subwoofer drivers: common hi-fi drivers (e.g. Dayton RS, SB Acoustics SB17) are missing, so the curated set matters |
 | Poorly calibrated simulation → loss of trust | Validation cases in CI; reliability badge on every curve |
 | Scope creep | Lots with a "done when" criterion; engine decoupled from the UI |
 | Performance (room, cutting) | Web Workers, debounce, adaptive frequency resolution |

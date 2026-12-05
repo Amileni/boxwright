@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/geometry.tsbuildinfo",
+    "outDir": "../../node_modules/.cache/tsc/geometry",
+    "types": []
+  },
+  "include": ["src"]
+}

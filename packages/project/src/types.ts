@@ -1,0 +1,72 @@
+import type { Driver } from '@boxwright/drivers';
+import type { LoadKind, Priority } from '@boxwright/engine';
+import type { Dimensions, RadiatorFace } from '@boxwright/geometry';
+
+export type Environment = 'indoor' | 'outdoor';
+export type RoomSize = 'small' | 'large' | 'custom';
+export type Listening = 'quiet' | 'party';
+
+/** Usage context (spec 2.1). Fields stay undefined until the user picks them. */
+export interface Context {
+  environment?: Environment;
+  roomSize?: RoomSize;
+  /** Room dimensions when roomSize is "custom", m. */
+  room?: Dimensions;
+  listening?: Listening;
+}
+
+/** Targets derived from the context; every field can be overridden. */
+export interface TargetOverrides {
+  fLow?: number;
+  spl?: number;
+  power?: number;
+  maxVolume?: number;
+  priority?: Priority;
+}
+
+export interface RealRadiator {
+  sd: number;
+  mms: number;
+  cms: number;
+  qms: number;
+  xmax?: number;
+  label?: string;
+}
+
+export interface LoadChoice {
+  /** Chosen loading. Undefined until the user picks one (or accepts the recommendation). */
+  kind?: LoadKind;
+  /** Net volume override, m³. */
+  vb?: number;
+  /** Tuning override, Hz (vented and passive radiator). */
+  fb?: number;
+  portDiameter?: number;
+  portCount?: number;
+  radiatorCount?: number;
+  radiatorFace: RadiatorFace;
+  /** Real radiator; omit to use a computed one. */
+  radiator?: RealRadiator;
+}
+
+export interface EnclosureChoice {
+  shape: 'rectangular';
+  materialId?: string;
+  /** Panel thickness, m. */
+  thickness?: number;
+  ratios: Dimensions;
+  locked: Partial<Dimensions>;
+}
+
+export interface Project {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  context: Context;
+  targets: TargetOverrides;
+  /** Snapshot of the chosen driver, so a project works offline and exports whole. */
+  driver?: Driver;
+  load: LoadChoice;
+  enclosure: EnclosureChoice;
+}

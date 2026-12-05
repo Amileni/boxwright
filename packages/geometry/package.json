@@ -1,0 +1,12 @@
+{
+  "name": "@boxwright/geometry",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Enclosure shapes, sizing from a target volume, driver and radiator placement checks.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false
+}

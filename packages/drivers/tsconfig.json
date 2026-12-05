@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/drivers.tsbuildinfo",
+    "outDir": "../../node_modules/.cache/tsc/drivers",
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "references": [{ "path": "../units" }]
+}

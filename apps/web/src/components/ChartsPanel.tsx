@@ -1,0 +1,236 @@
+import { useMemo, useState } from 'react';
+import {
+  LOAD_LABELS,
+  voltageForPower,
+  type Candidate,
+  type LoadKind,
+  type Response,
+} from '@boxwright/engine';
+import type { OutputId, ProjectResult } from '@boxwright/project';
+import { Chart, type ChartSeries } from './Chart.tsx';
+import { Output } from './influence.tsx';
+import { hz } from '../lib/format.ts';
+
+const COLORS: Record<LoadKind, string> = {
+  sealed: '--c-sealed',
+  vented: '--c-vented',
+  'passive-radiator': '--c-radiator',
+};
+
+type Tab = 'response' | 'impedance' | 'excursion' | 'vent' | 'maxspl' | 'delay';
+const TABS: { id: Tab; label: string; output: OutputId }[] = [
+  { id: 'response', label: 'Response', output: 'chart-response' },
+  { id: 'impedance', label: 'Impedance', output: 'chart-impedance' },
+  { id: 'excursion', label: 'Excursion', output: 'chart-excursion' },
+  { id: 'vent', label: 'Port / radiator', output: 'chart-vent' },
+  { id: 'maxspl', label: 'Max SPL', output: 'chart-maxspl' },
+  { id: 'delay', label: 'Group delay', output: 'chart-delay' },
+];
+
+/**
+ * Keep the previous version of the selected design, to show it faded after a
+ * change. `signature` identifies the curve content; `key` resets the history
+ * (another driver or loading).
+ */
+function usePrevious<T>(value: T | undefined, signature: string, key: string): T | undefined {
+  const [hist, setHist] = useState<{ key: string; signature: string; current?: T; previous?: T }>({
+    key,
+    signature,
+    ...(value !== undefined ? { current: value } : {}),
+  });
+  if (hist.key !== key) {
+    setHist({ key, signature, ...(value !== undefined ? { current: value } : {}) });
+  } else if (hist.signature !== signature && value !== undefined) {
+    setHist({
+      key,
+      signature,
+      current: value,
+      ...(hist.current !== undefined ? { previous: hist.current } : {}),
+    });
+  }
+  return hist.key === key ? hist.previous : undefined;
+}
+
+interface Props {
+  result: ProjectResult;
+  theme: string;
+  /** Show all three loadings (comparison) or only the selected one. */
+  compare: boolean;
+}
+
+export function ChartsPanel({ result, theme, compare }: Props) {
+  const [tab, setTab] = useState<Tab>('response');
+  const sim = result.driver?.sim;
+  const selected = result.selected;
+  const previous = usePrevious<Candidate>(
+    selected,
+    selected ? selected.response.spl.map((x) => x.toFixed(2)).join() : '',
+    `${result.driver?.driver.id}|${selected?.kind}`,
+  );
+
+  const shown = useMemo<Candidate[]>(() => {
+    if (!result.recommendation || !selected) return [];
+    if (!compare) return [selected];
+    return result.recommendation.candidates.map((c) => (c.kind === selected.kind ? selected : c));
+  }, [result.recommendation, selected, compare]);
+
+  if (!sim || !selected) {
+    return (
+      <div className="charts empty">
+        <p className="muted">Curves appear here once a driver with complete data is chosen.</p>
+      </div>
+    );
+  }
+
+  const power = sim.powerRms ? Math.min(result.targets.power, sim.powerRms) : result.targets.power;
+  const scale = (r: Response) => voltageForPower(sim, power) / r.voltage;
+  const freq = selected.response.freq;
+
+  const series = (pick: (c: Candidate) => number[] | undefined): ChartSeries[] => {
+    const out: ChartSeries[] = [];
+    for (const c of shown) {
+      const values = pick(c);
+      if (!values) continue;
+      const isSel = c.kind === selected.kind;
+      out.push({
+        label: LOAD_LABELS[c.kind] + (isSel && compare ? ' (selected)' : ''),
+        values,
+        color: COLORS[c.kind],
+        faded: !isSel,
+        alpha: 0.8,
+        width: isSel ? 2.5 : 1.25,
+        ...(isSel ? {} : { dash: [4, 3] }),
+      });
+    }
+    if (previous && previous.kind === selected.kind && previous !== selected) {
+      const values = pick(previous);
+      if (values && values.length === freq.length) {
+        out.push({
+          label: 'Before',
+          values,
+          color: '--muted',
+          faded: true,
+          alpha: 0.6,
+          width: 1.5,
+        });
+      }
+    }
+    return out;
+  };
+
+  let chart: {
+    series: ChartSeries[];
+    yLabel: string;
+    lines?: { value: number; label: string; color: string }[];
+    yRange?: [number, number];
+  };
+  switch (tab) {
+    case 'response': {
+      const s = series((c) => c.response.spl);
+      const top = Math.max(...s.flatMap((x) => x.values)) + 3;
+      chart = { series: s, yLabel: 'dB SPL (2.83 V, 1 m)', yRange: [top - 45, top] };
+      break;
+    }
+    case 'impedance':
+      chart = { series: series((c) => c.response.impedance), yLabel: 'Ω' };
+      break;
+    case 'excursion':
+      chart = {
+        series: series((c) => c.response.excursion.map((x) => x * scale(c.response) * 1000)),
+        yLabel: `mm peak at ${power.toFixed(0)} W`,
+        lines: sim.xmax
+          ? [
+              {
+                value: sim.xmax * 1000,
+                label: `Xmax ${(sim.xmax * 1000).toFixed(1)} mm`,
+                color: '--danger',
+              },
+            ]
+          : [],
+      };
+      break;
+    case 'vent': {
+      if (selected.response.portVelocity) {
+        chart = {
+          series: series((c) => c.response.portVelocity?.map((v) => v * scale(c.response))),
+          yLabel: `port air speed, m/s at ${power.toFixed(0)} W`,
+          lines: [{ value: 17, label: '17 m/s: noise risk', color: '--danger' }],
+        };
+      } else if (selected.response.radiatorExcursion) {
+        const load = selected.load.kind === 'passive-radiator' ? selected.load.radiator : undefined;
+        chart = {
+          series: series((c) =>
+            c.response.radiatorExcursion?.map((x) => x * scale(c.response) * 1000),
+          ),
+          yLabel: `radiator mm peak at ${power.toFixed(0)} W`,
+          lines: load?.xmax
+            ? [
+                {
+                  value: load.xmax * 1000,
+                  label: `Radiator Xmax ${(load.xmax * 1000).toFixed(1)} mm`,
+                  color: '--danger',
+                },
+              ]
+            : [],
+        };
+      } else {
+        chart = { series: [], yLabel: '' };
+      }
+      break;
+    }
+    case 'maxspl':
+      chart = {
+        series: series((c) => c.maxSpl.spl),
+        yLabel: `dB SPL max (≤ ${power.toFixed(0)} W)`,
+      };
+      break;
+    case 'delay':
+      chart = {
+        series: series((c) => c.response.groupDelay.map((t) => t * 1000)),
+        yLabel: 'ms',
+        yRange: [0, 40],
+      };
+      break;
+  }
+
+  const activeOutput = TABS.find((t) => t.id === tab)!.output;
+  return (
+    <div className="charts">
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <Output key={t.id} id={t.output} className="tab-wrap">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={tab === t.id ? 'tab active' : 'tab'}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          </Output>
+        ))}
+      </div>
+      <Output id={activeOutput} className="chart-frame">
+        {chart.series.length ? (
+          <Chart
+            freq={freq}
+            series={chart.series}
+            yLabel={chart.yLabel}
+            {...(chart.lines ? { lines: chart.lines } : {})}
+            {...(chart.yRange ? { yRange: chart.yRange } : {})}
+            {...(result.driver?.pistonLimit ? { shadeFrom: result.driver.pistonLimit } : {})}
+            theme={theme}
+          />
+        ) : (
+          <p className="muted chart-empty">A sealed box has no port or radiator.</p>
+        )}
+      </Output>
+      <p className="reliability">
+        <span className="badge badge-model">T/S model</span> Half-space (2π), no baffle step or
+        room. Reliable in the bass; indicative above {hz(result.driver?.pistonLimit)} (shaded),
+        where real measurements (FRD) are needed.
+      </p>
+    </div>
+  );
+}
