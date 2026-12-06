@@ -15,6 +15,7 @@ import {
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
+import { ActiveWiring, DspChannelTable, outputOf } from './DspSetup.tsx';
 import { fmt, hz } from '../lib/format.ts';
 import { material } from '../lib/materials.ts';
 import { useApp } from '../lib/store.ts';
@@ -27,6 +28,9 @@ const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
 const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
 
 const euros = (x: number) => `${Math.round(x)} €`;
+
+/** How many parametric bands a DSP output may have. */
+const EQ_BAND_COUNTS = [1, 2, 3, 4, 5, 6, 8, 10];
 const tol = (t: number) => `±${Math.round(t * 100)} %`;
 
 const EQ_TYPES = {
@@ -85,8 +89,11 @@ export function crossoverText(project: Project, sys: SystemResult): string {
     return `${lines.join('\n')}\n`;
   }
   const lines = [`Boxwright - ${project.name} - active crossover`, ''];
-  for (const w of sys.ways) {
-    lines.push(w.label);
+  const n = sys.ways.length;
+  for (const [i, w] of sys.ways.entries()) {
+    lines.push(
+      `${w.label}: DSP output ${outputOf(i, 0, n)} (left) and ${outputOf(i, 1, n)} (right), ${w.driver ? `${w.driver.driver.brand} ${w.driver.driver.model}` : ''}${w.driver?.driver.electrical.zNominal ? `, ${w.driver.driver.electrical.zNominal.value} ohm` : ''}`,
+    );
     if (w.highPass) lines.push(`  High-pass: ${filterText(w.highPass)}`);
     if (w.lowPass) lines.push(`  Low-pass: ${filterText(w.lowPass)}`);
     for (const b of w.eq ?? []) lines.push(`  EQ: ${eqLabel(b)}`);
@@ -190,16 +197,34 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
         }
       />
       {!passive && (
-        <SelectField
-          label="Baffle step EQ (woofer)"
-          node="filters"
-          value={choice.baffleEq === false ? 'off' : 'on'}
-          options={[
-            { value: 'on', label: 'On: up to 2 DSP bands bring the woofer to the expected curve' },
-            { value: 'off', label: 'Off' },
-          ]}
-          onChange={(v) => set((c) => void (c.baffleEq = v === 'on'))}
-        />
+        <div className="field-grid">
+          <SelectField<number>
+            label="EQ bands per DSP output"
+            node="filters"
+            value={choice.baffleEq === false ? 0 : (choice.eqBands ?? 5)}
+            options={[
+              { value: 0, label: 'None (crossover only)' },
+              ...EQ_BAND_COUNTS.map((n) => ({
+                value: n,
+                label: `${n} parametric band${n > 1 ? 's' : ''}`,
+              })),
+            ]}
+            onChange={(v) =>
+              set((c) => {
+                delete c.baffleEq;
+                c.eqBands = v;
+              })
+            }
+          />
+          <NumberField
+            label="Largest boost"
+            node="filters"
+            unit="dB"
+            value={choice.eqBoost}
+            auto={6}
+            onChange={(v) => set((c) => (v === undefined ? delete c.eqBoost : (c.eqBoost = v)))}
+          />
+        </div>
       )}
       {passive && <BoardChoice result={result} />}
       {passive && !kit && (
@@ -334,7 +359,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
               ]
                 .filter(Boolean)
                 .join(', ')}
-              {w.eq?.length ? ` · EQ: ${w.eq.map(eqLabel).join('; ')}` : ''}
+
               {w.source === 'model'
                 ? ' · curve from the model'
                 : ` · measured FRD${w.splice ? ` above ${hz(w.splice)}` : ''}`}
@@ -379,6 +404,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
                 />
               )}
             </div>
+            {!passive && <DspChannelTable way={w} index={i} sys={sys} />}
             {w.network && !kit && (
               <p className="small muted">
                 {parts.filter((p) => p.way === i).length} parts, about{' '}
@@ -449,6 +475,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part. Two of each part for a pair of speakers."}
         </p>
       </section>
+      {!passive && <ActiveWiring sys={sys} speakers={project.build?.speakers ?? 2} />}
     </>
   );
 }

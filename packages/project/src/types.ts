@@ -161,8 +161,12 @@ export interface CrossoverChoice {
   goal?: 'precision' | 'cost';
   /** Passive: Zobel across the woofer. Default on. */
   zobel?: boolean;
-  /** Active: EQ the woofer's baffle step in the DSP. Default on. */
+  /** Active: EQ in the DSP (false = none). Default on. */
   baffleEq?: boolean;
+  /** Active: parametric EQ bands per DSP output (0 = none). Default 5. */
+  eqBands?: number;
+  /** Active: largest boost of one output's EQ, dB. Default 6. */
+  eqBoost?: number;
   /** Passive: baffle step cell on the woofer. Default on. */
   baffleStep?: boolean;
 }

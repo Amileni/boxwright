@@ -317,6 +317,23 @@ describe('multi-way', () => {
     return p;
   }
 
+  it('fits DSP EQ per output only where it brings the sum closer to the expected curve', () => {
+    const deviation = (eqBands: number) => {
+      const p = twoWay();
+      p.crossover = { mode: 'active', points: [], eqBands };
+      const s = computeProject(p).system!;
+      const d = s.sum.freq.flatMap((f, i) =>
+        f >= 150 && f <= 15000 ? [(s.sum.db[i]! - s.target[i]!) ** 2] : [],
+      );
+      return { rms: Math.sqrt(d.reduce((a, b) => a + b, 0) / d.length), s };
+    };
+    const none = deviation(0);
+    const five = deviation(5);
+    expect(none.s.ways.every((w) => !w.eq)).toBe(true);
+    expect(five.rms).toBeLessThanOrEqual(none.rms + 1e-9);
+    for (const w of five.s.ways) expect((w.eq ?? []).length).toBeLessThanOrEqual(5);
+  });
+
   it('stacks the tweeter above the woofer and cuts both holes', () => {
     const one = computeProject({ ...twoWay(), ways: [] });
     const two = computeProject(twoWay());

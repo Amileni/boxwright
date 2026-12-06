@@ -1295,3 +1295,12 @@ details .params {
   max-width: 100%;
   overflow: visible;
 }
+
+.wiring-schematic {
+  max-width: 640px;
+}
+
+.dsp-channel caption {
+  text-align: left;
+  padding-bottom: 4px;
+}

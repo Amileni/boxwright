@@ -126,6 +126,8 @@ export const projectSchema = z.object({
       kit: z.string().optional(),
       baffleStep: z.boolean().optional(),
       baffleEq: z.boolean().optional(),
+      eqBands: z.number().int().min(0).max(31).optional(),
+      eqBoost: z.number().min(0).max(24).optional(),
     })
     .optional(),
   filters: z

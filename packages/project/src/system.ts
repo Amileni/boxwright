@@ -510,12 +510,14 @@ function system(input: SystemInput): SystemResult | undefined {
   // placement leaves in, and the box roll-off.
   const expected = freq.map((f, i) => ref + stepPart[i]! + lowEnd(f));
   const listenY = ways.at(-1)!.position.y;
+  const autoGains: number[] = [];
   const full: WayResult[] = ways.map((w, i) => {
     const lo = points[i - 1];
     const hi = points[i];
     const band = [lo ? lo.freq * 1.6 : 200, hi ? hi.freq / 1.6 : lo ? lo.freq * 4 : 2000];
     const level = meanOver(freq, w.db, band[0]!, Math.min(band[1]!, 16000));
     const autoGain = i === 0 ? 0 : Math.round((ref - level) * 2) / 2;
+    autoGains[i] = autoGain;
     const g = choice.gains?.[i];
     return {
       ...w,
@@ -546,40 +548,51 @@ function system(input: SystemInput): SystemResult | undefined {
       position: { x: 0, y: w.position.y - listenY, z: w.offset },
     }));
 
-  // Active: a DSP corrects the woofer's baffle step (and its bumps) with up to
-  // two EQ bands, fitted to the woofer's target (DESIGN.md, section 10.9).
-  const wantsEq = !passive && choice.baffleEq !== false && full.length > 1;
-  const woofer = full[0]!;
-  if (wantsEq && woofer.lowPass && input.mainF3) {
-    const order = input.mainOrder ?? 2;
-    const target = freq.map((f) => {
-      const lp = filterAt('lp', woofer.lowPass!, f);
-      return (
-        ref +
-        stepPart[freq.indexOf(f)]! +
-        butterworthHighPassDb(f, input.mainF3!, order) +
-        20 * Math.log10(abs(lp))
+  // Active: each DSP output gets parametric EQ bands fitted to what its way
+  // should give: the expected curve through its crossover filters, at its
+  // automatic level (a level the user sets on top stays theirs). Above what the
+  // curve can be trusted (the piston limit without an FRD) the EQ stays flat;
+  // the stop bands are weighted lightly so no band boosts what a filter cuts
+  // (DESIGN.md, section 10.9).
+  const eqBands = passive || choice.baffleEq === false ? 0 : (choice.eqBands ?? 5);
+  const eqCandidates: ({ bands: EqBand[]; transfer: Complex[] } | undefined)[] = [];
+  if (eqBands > 0 && full.length > 1) {
+    full.forEach((w, i) => {
+      const trusted = w.source === 'model' ? (w.driver?.pistonLimit ?? 20000) : 20000;
+      const lo = w.highPass ? w.highPass.freq / 1.5 : Math.max(40, 1.5 * (input.mainF3 ?? 30));
+      const hi = Math.min(w.lowPass ? w.lowPass.freq * 1.5 : 20000, trusted, 20000);
+      if (hi <= lo * 1.2) return;
+      const shape = (f: number) => {
+        let t = c(1);
+        if (w.highPass) t = mul(t, filterAt('hp', w.highPass, f));
+        if (w.lowPass) t = mul(t, filterAt('lp', w.lowPass, f));
+        return 20 * Math.log10(abs(t) || 1e-12);
+      };
+      const target = freq.map(
+        (f, k) => ref - autoGains[i]! + stepPart[k]! + shape(f) + (i === 0 ? lowEnd(f) : 0),
       );
+      const filtered = w.db.map((v, k) => v + shape(freq[k]!));
+      const stopLo = w.highPass ? w.highPass.freq / 4 : lo;
+      const stopHi = Math.min(w.lowPass ? w.lowPass.freq * 4 : hi, trusted);
+      const weight = freq.map((f) =>
+        f >= lo && f <= hi ? 1 : f >= stopLo && f <= stopHi ? 0.3 : 0,
+      );
+      const fit = fitEq(freq, filtered, target, weight, {
+        bands: eqBands,
+        maxBoost: choice.eqBoost ?? 6,
+        fMin: lo,
+        fMax: hi,
+        flatAbove: hi,
+      });
+      if (fit.bands.length && fit.errorAfter < fit.errorBefore - 0.2) {
+        fit.bands.sort((a, b) => a.freq - b.freq);
+        const qs = fit.bands.map((b) => biquad(b));
+        eqCandidates[i] = {
+          bands: fit.bands,
+          transfer: freq.map((f) => qs.reduce((h, q) => mul(h, biquadAt(q, f)), c(1))),
+        };
+      }
     });
-    const filtered = woofer.db.map((v, i) => {
-      const lp = filterAt('lp', woofer.lowPass!, freq[i]!);
-      return v + 20 * Math.log10(abs(lp));
-    });
-    const lo = 1.5 * input.mainF3;
-    const hi = woofer.lowPass.freq;
-    const fit = fitEq(
-      freq,
-      filtered,
-      target,
-      freq.map((f) => (f >= lo && f <= hi ? 1 : 0)),
-      { bands: 2, maxBoost: 6, fMin: lo, fMax: hi, flatAbove: hi },
-    );
-    if (fit.bands.length && fit.errorAfter < fit.errorBefore - 0.2) {
-      fit.bands.sort((a, b) => a.freq - b.freq);
-      const qs = fit.bands.map((b) => biquad(b));
-      woofer.eq = fit.bands;
-      woofer.transfer = freq.map((f) => qs.reduce((h, q) => mul(h, biquadAt(q, f)), c(1)));
-    }
   }
 
   let totalImpedance: number[] | undefined;
@@ -772,8 +785,42 @@ function system(input: SystemInput): SystemResult | undefined {
     }
     return e;
   };
+  // Each way's EQ matches its own target, but the ways overlap around the
+  // crossover points: keep the set of EQs, and the polarities left to the
+  // tool, whose sum is closest to the expected curve (150 Hz to 15 kHz).
+  const eqSearch = eqCandidates.some(Boolean);
+  if (eqSearch) {
+    const inBand = freq.map((f) => f >= 150 && f <= 15000);
+    const deviation = (ws: WayResult[]) => {
+      const s = sumWays(freq, signals(ws), distance);
+      let e = 0;
+      let n = 0;
+      s.db.forEach((v, k) => {
+        if (!inBand[k]) return;
+        e += (v - expected[k]!) ** 2;
+        n++;
+      });
+      return e / (n || 1);
+    };
+    let best = { ws: full, e: deviation(full) };
+    const free = full.flatMap((_, i) => (i > 0 && choice.inverted?.[i] === undefined ? [i] : []));
+    for (let mask = 0; mask < 1 << full.length; mask++) {
+      if (full.some((_, i) => mask & (1 << i) && !eqCandidates[i])) continue;
+      for (let flips = 0; flips < 1 << free.length; flips++) {
+        const ws = full.map((w, i) => {
+          const eq = mask & (1 << i) ? eqCandidates[i] : undefined;
+          const at = free.indexOf(i);
+          const inverted = at >= 0 ? !!(flips & (1 << at)) : w.inverted;
+          return eq ? { ...w, eq: eq.bands, transfer: eq.transfer, inverted } : { ...w, inverted };
+        });
+        const e = deviation(ws);
+        if (e < best.e - 1e-3) best = { ws, e };
+      }
+    }
+    best.ws.forEach((w, i) => (full[i] = w));
+  }
   // Polarity left to the tool: keep whichever sums flatter.
-  for (let i = 1; i < full.length; i++) {
+  for (let i = 1; i < full.length && !eqSearch; i++) {
     if (choice.inverted?.[i] !== undefined) continue;
     const flipped = full.map((w, k) => (k === i ? { ...w, inverted: true } : w));
     if (roughness(flipped) < roughness(full)) full[i] = flipped[i]!;
