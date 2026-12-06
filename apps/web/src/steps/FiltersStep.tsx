@@ -60,20 +60,21 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
     };
     return (
       <div className="step-body">
-        <p className="muted">
-          The crossover splits the signal between the ways. The curves show each way through its
-          filters and their sum at the listening point.
-        </p>
-        <CrossoverPanel result={result} />
-        <ImpedanceNote result={result} />
-        <AmplifierCard result={result} />
-        <Electronics
-          choice={electronics}
-          set={set}
+        <CrossoverPanel
           result={result}
-          ways={1 + (project.ways ?? []).length}
+          amplifierExtra={
+            <>
+              <ImpedanceNote result={result} />
+              <Electronics
+                choice={electronics}
+                set={set}
+                result={result}
+                ways={1 + (project.ways ?? []).length}
+              />
+            </>
+          }
+          notesExtra={<PortNote result={result} highPass={false} />}
         />
-        <PortNote result={result} highPass={false} />
       </div>
     );
   }

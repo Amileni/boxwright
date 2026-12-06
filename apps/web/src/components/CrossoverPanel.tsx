@@ -5,6 +5,9 @@ import {
   compareKits,
   type KitComparison,
   GRADE_LABELS,
+  WAY_LABELS,
+  amplifierPower,
+  speakerImpedance,
   crossoverParts,
   pairScore,
   type CrossoverChoice,
@@ -12,6 +15,7 @@ import {
   type ProjectResult,
   type SystemResult,
 } from '@boxwright/project';
+import { AmplifierCard } from './AmplifierCard.tsx';
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
@@ -127,10 +131,39 @@ function crossoverBody(project: Project, sys: SystemResult): string {
   return `${lines.join('\n')}\n`;
 }
 
+type Drive = SystemResult['layout'];
+type Tab = 'build' | 'tune' | 'amp' | 'more';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'build', label: 'Build' },
+  { id: 'tune', label: 'Fine-tune' },
+  { id: 'amp', label: 'Amplifier' },
+  { id: 'more', label: 'Other wiring' },
+];
+
+/** Deviation of the sum from the expected curve, 150 Hz – 15 kHz, RMS dB. */
+const deviation = (sys: SystemResult) => {
+  const d = sys.sum.freq.flatMap((f, i) =>
+    f >= 150 && f <= 15000 ? [(sys.sum.db[i]! - sys.target[i]!) ** 2] : [],
+  );
+  return Math.sqrt(d.reduce((a, b) => a + b, 0) / (d.length || 1));
+};
+
 /** Crossover between the ways (DESIGN.md, section 10.9). */
-export function CrossoverPanel({ result }: { result: ProjectResult }) {
+export function CrossoverPanel({
+  result,
+  amplifierExtra,
+  notesExtra,
+}: {
+  result: ProjectResult;
+  /** Shown in the Amplifier tab (impedance, electronics). */
+  amplifierExtra?: React.ReactNode;
+  /** Shown with the notes (port output…). */
+  notesExtra?: React.ReactNode;
+}) {
   const project = useApp((s) => s.project);
   const update = useApp((s) => s.update);
+  const [tab, setTab] = useState<Tab>('build');
   const sys = result.system;
   const choice: CrossoverChoice = project.crossover ?? { mode: 'active', points: [] };
   const kit = sys?.kit;
@@ -139,19 +172,6 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
       p.crossover = structuredClone(p.crossover ?? { mode: 'active', points: [] });
       change(p.crossover);
     });
-  const perWay = <K extends 'gains' | 'inverted' | 'delays'>(
-    c: CrossoverChoice,
-    key: K,
-  ): NonNullable<CrossoverChoice[K]> => {
-    const n = sys?.ways.length ?? 0;
-    const arr = (c[key] ?? []) as unknown[];
-    while (arr.length < n) arr.push(key === 'gains' ? null : undefined);
-    c[key] = arr as CrossoverChoice[K];
-    return c[key] as NonNullable<CrossoverChoice[K]>;
-  };
-
-  const passive = choice.mode === 'passive';
-  const parts = sys && passive ? crossoverParts(sys) : [];
 
   if (!sys) {
     return (
@@ -161,52 +181,77 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
     );
   }
 
+  const n = sys.ways.length;
+  const passive = choice.mode === 'passive';
+  const parts = passive ? crossoverParts(sys) : [];
+  const speakers = project.build?.speakers ?? 2;
+  const amp = amplifierPower(project, result);
+  const setDrive = (d: Drive) =>
+    set((c) => {
+      const was = c.mode;
+      c.mode = d === 'active' ? 'active' : 'passive';
+      delete c.dspEq;
+      delete c.biamp;
+      if (d === 'dsp-passive') c.dspEq = c.eqBands || 5;
+      if (d === 'biamp') c.biamp = true;
+      // Each mode has its own default slope (passive 12, active 24 dB/oct).
+      if (was !== c.mode) {
+        c.points = c.points.map((p) => ({
+          ...(p.freq ? { freq: p.freq } : {}),
+          ...(p.family ? { family: p.family } : {}),
+        }));
+      }
+    });
+  const zText = (() => {
+    if (sys.layout === 'active') {
+      return sys.ways
+        .map((w) => `${w.driver?.driver.electrical.zNominal?.value ?? '?'} Ω`)
+        .join(' + ');
+    }
+    const z = speakerImpedance(project, result);
+    return z ? `${z.nominal} Ω (min ${z.min.toFixed(1)})` : '—';
+  })();
+  const ampText = amp ? amp.channels.map((c) => `${c.recommended} W`).join(' + ') : '—';
+  const dspOutputs = sys.channels.filter((c) => c.dsp).length * speakers;
+  const notes = sys.notes;
+
   return (
     <>
-      <Choice<CrossoverChoice['mode']>
-        label="Crossover"
+      <Choice<Drive>
+        label="How is it driven?"
         node="filters"
-        value={choice.mode}
+        value={sys.layout}
         options={[
+          { value: 'passive', label: 'Passive', detail: '1 amplifier channel per speaker, no DSP' },
+          {
+            value: 'dsp-passive',
+            label: 'DSP + passive',
+            detail: '1 channel per speaker, a DSP corrects the response',
+          },
+          ...(n === 3
+            ? [
+                {
+                  value: 'biamp' as const,
+                  label: 'Bi-amp',
+                  detail: '2 channels per speaker: woofer on the DSP',
+                },
+              ]
+            : []),
           {
             value: 'active',
-            label: 'Active (DSP)',
-            detail: 'One amplifier channel per way, filters in the DSP',
-          },
-          {
-            value: 'passive',
-            label: 'Passive',
-            detail: 'Stock coils, capacitors and resistors; one amplifier channel',
+            label: 'Fully active',
+            detail: `${n} channels per speaker, everything in the DSP`,
           },
         ]}
-        onChange={(v) =>
-          set((c) => {
-            c.mode = v;
-            // Each mode has its own default slope (passive 12, active 24 dB/oct).
-            c.points = c.points.map((p) => ({
-              ...(p.freq ? { freq: p.freq } : {}),
-              ...(p.family ? { family: p.family } : {}),
-            }));
-          })
-        }
+        onChange={setDrive}
       />
       <Choice<'free' | 'wall'>
-        label="Speaker placement"
+        label="Where will it stand?"
         node="filters"
         value={project.filters?.placement ?? 'wall'}
         options={[
-          {
-            value: 'wall',
-            label: 'Near a wall',
-            detail: 'Half the baffle step corrected: the wall gives the rest back',
-          },
-          {
-            value: 'free',
-            label: 'Free-standing',
-            detail: passive
-              ? 'The whole baffle step corrected: costs about 6 dB of sensitivity'
-              : 'The whole baffle step corrected',
-          },
+          { value: 'wall', label: 'Near a wall', detail: 'Shelf, desk, less than 50 cm from it' },
+          { value: 'free', label: 'Free-standing', detail: 'On a stand, away from walls' },
         ]}
         onChange={(v) =>
           update((p) => {
@@ -217,138 +262,172 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           })
         }
       />
-      {!passive && (
-        <div className="field-grid">
-          <SelectField<number>
-            label="EQ bands per DSP output"
-            node="filters"
-            value={choice.baffleEq === false ? 0 : (choice.eqBands ?? 5)}
-            options={[
-              { value: 0, label: 'None (crossover only)' },
-              ...EQ_BAND_COUNTS.map((n) => ({
-                value: n,
-                label: `${n} parametric band${n > 1 ? 's' : ''}`,
-              })),
-            ]}
-            onChange={(v) =>
-              set((c) => {
-                delete c.baffleEq;
-                c.eqBands = v;
-              })
-            }
-          />
-          <NumberField
-            label="Largest boost"
-            node="filters"
-            unit="dB"
-            value={choice.eqBoost}
-            auto={6}
-            onChange={(v) => set((c) => (v === undefined ? delete c.eqBoost : (c.eqBoost = v)))}
-          />
-        </div>
-      )}
-      {passive && (
-        <div className="field-grid">
-          <SelectField<'one' | 'dsp' | 'biamp'>
-            label="Amplification"
-            node="filters"
-            value={choice.biamp && sys.ways.length === 3 ? 'biamp' : choice.dspEq ? 'dsp' : 'one'}
-            options={[
-              { value: 'one', label: 'One amplifier channel per speaker' },
-              { value: 'dsp', label: 'DSP in front (EQ), one channel per speaker' },
-              ...(sys.ways.length === 3
-                ? [
-                    {
-                      value: 'biamp' as const,
-                      label: 'Bi-amp: woofer on a DSP channel, passive midrange + tweeter',
-                    },
-                  ]
-                : []),
-            ]}
-            onChange={(v) =>
-              set((c) => {
-                delete c.dspEq;
-                delete c.biamp;
-                if (v === 'dsp') c.dspEq = c.eqBands || 5;
-                if (v === 'biamp') c.biamp = true;
-              })
-            }
-          />
-          {(choice.dspEq || (choice.biamp && sys.ways.length === 3)) && (
-            <SelectField<number>
-              label={choice.biamp ? 'EQ bands on the woofer output' : 'EQ bands in the DSP'}
-              node="filters"
-              value={choice.biamp ? (choice.eqBands ?? 5) : (choice.dspEq ?? 5)}
-              options={EQ_BAND_COUNTS.map((n) => ({
-                value: n,
-                label: `${n} parametric band${n > 1 ? 's' : ''}`,
-              }))}
-              onChange={(v) =>
-                set((c) => {
-                  if (c.biamp) c.eqBands = v;
-                  else c.dspEq = v;
-                })
-              }
-            />
-          )}
-        </div>
-      )}
-      {passive && <BoardChoice result={result} />}
-      {passive && !kit && (
-        <Choice<'precision' | 'cost'>
-          label="Optimise for"
-          node="filters"
-          value={choice.goal ?? 'precision'}
-          options={[
-            {
-              value: 'precision',
-              label: 'Precision',
-              detail: 'Closest to the target with stock parts',
-            },
-            {
-              value: 'cost',
-              label: 'Cost',
-              detail: 'Fewer, cheaper parts (E6 values, iron cores from 1 mH); a little less exact',
-            },
-          ]}
-          onChange={(v) => set((c) => void (c.goal = v))}
-        />
-      )}
-      {passive && !kit && (
-        <div className="field-grid">
-          <SelectField
-            label="Coils"
-            node="filters"
-            value={choice.coil ?? 'air'}
-            options={[
-              { value: 'air', label: 'Air core (no distortion)' },
-              { value: 'iron', label: 'Iron core (smaller, less resistance)' },
-            ]}
-            onChange={(v) => set((c) => void (c.coil = v))}
-          />
-          <SelectField
-            label="Baffle step cell (woofer)"
-            node="filters"
-            value={(choice.baffleStep ?? !choice.dspEq) ? 'on' : 'off'}
-            options={[
-              { value: 'on', label: 'Allowed (coil ∥ resistor)' },
-              { value: 'off', label: 'Off' },
-            ]}
-            onChange={(v) => set((c) => void (c.baffleStep = v === 'on'))}
-          />
-          <SelectField
-            label="Zobel (woofer)"
-            node="filters"
-            value={choice.zobel === false ? 'off' : 'on'}
-            options={[
-              { value: 'on', label: 'On (flattens its impedance)' },
-              { value: 'off', label: 'Off' },
-            ]}
-            onChange={(v) => set((c) => void (c.zobel = v === 'on'))}
-          />
-        </div>
-      )}
 
+      <dl className="stats">
+        <div>
+          <dt>Response</dt>
+          <dd>±{deviation(sys).toFixed(1)} dB</dd>
+        </div>
+        <div>
+          <dt>Sensitivity</dt>
+          <dd>{sys.level.toFixed(1)} dB</dd>
+        </div>
+        <div>
+          <dt>Impedance</dt>
+          <dd>{zText}</dd>
+        </div>
+        <div>
+          <dt>Amplifier{amp && amp.channels.length > 1 ? ' channels' : ''}</dt>
+          <dd>{ampText}</dd>
+        </div>
+        <div>
+          <dt>{passive ? 'Parts' : 'DSP outputs'}</dt>
+          <dd>
+            {passive
+              ? kit
+                ? `board${parts.length ? ` + ${parts.length}` : ''}`
+                : `${parts.length} · ${euros(parts.reduce((a, p) => a + p.price, 0))}`
+              : dspOutputs}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="tabs tabs-large" role="tablist" aria-label="Crossover">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={tab === t.id ? 'tab active' : 'tab'}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'build' && (
+        <BuildTab sys={sys} parts={parts} project={project} speakers={speakers} />
+      )}
+      {tab === 'tune' && <TuneTab result={result} sys={sys} choice={choice} set={set} />}
+      {tab === 'amp' && (
+        <>
+          <AmplifierCard result={result} />
+          {amplifierExtra}
+        </>
+      )}
+      {tab === 'more' && <WiringOptions result={result} />}
+
+      {(notes.length > 0 || notesExtra) && (
+        <details className="card notes">
+          <summary>Notes{notes.length ? ` (${notes.length})` : ''}</summary>
+          {notes.map((note, i) => (
+            <p key={i} className="small">
+              {note}
+            </p>
+          ))}
+          {notesExtra}
+          <p className="small muted">
+            Summed at the listening point on the tweeter axis, with the path difference of each
+            driver. FRD phases are rebuilt as minimum phase; the acoustic centres (Drivers step) set
+            the timing between ways.
+            {passive &&
+              " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part."}
+          </p>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** What to buy and wire: parts or board, DSP outputs, wiring. */
+function BuildTab({
+  sys,
+  parts,
+  project,
+  speakers,
+}: {
+  sys: SystemResult;
+  parts: ReturnType<typeof crossoverParts>;
+  project: Project;
+  speakers: number;
+}) {
+  const kit = sys.kit;
+  return (
+    <>
+      {parts.length > 0 && (
+        <section className="card">
+          <h2>{kit ? 'Resistors to add to the board' : 'Crossover (one speaker)'}</h2>
+          {kit ? (
+            <p className="small">
+              Wire the {kit.brand} {kit.model} as supplied, then put the series resistor between the
+              board output and the driver +, and the other one across the driver.
+            </p>
+          ) : (
+            <CrossoverSchematic sys={sys} parts={parts} />
+          )}
+          <PartsList sys={sys} parts={parts} speakers={speakers} />
+          <p className="small muted">
+            Tolerance: the loosest that keeps the sum within 0.5 dB. Prices are typical retail.
+          </p>
+        </section>
+      )}
+      {kit && parts.length === 0 && (
+        <section className="card">
+          <h2>Crossover board</h2>
+          <p className="small">
+            The{' '}
+            <a href={kit.url} target="_blank" rel="noreferrer">
+              {kit.brand} {kit.model}
+            </a>
+            , wired as supplied.
+          </p>
+        </section>
+      )}
+      <DspOutputs sys={sys} />
+      <Wiring sys={sys} speakers={speakers} />
+      <button
+        type="button"
+        className="button"
+        onClick={() =>
+          download(`${fileBase(project)}-crossover.txt`, crossoverText(project, sys), 'text/plain')
+        }
+      >
+        Download {parts.length ? 'the parts list' : 'the DSP settings'} (text)
+      </button>
+    </>
+  );
+}
+
+/** Everything that can be adjusted, grouped. */
+function TuneTab({
+  result,
+  sys,
+  choice,
+  set,
+}: {
+  result: ProjectResult;
+  sys: SystemResult;
+  choice: CrossoverChoice;
+  set: (change: (c: CrossoverChoice) => void) => void;
+}) {
+  const passive = choice.mode === 'passive';
+  const kit = sys.kit;
+  const hasDsp = sys.channels.some((c) => c.dsp);
+  const perWay = <K extends 'gains' | 'inverted' | 'delays'>(
+    c: CrossoverChoice,
+    key: K,
+  ): NonNullable<CrossoverChoice[K]> => {
+    const arr = (c[key] ?? []) as unknown[];
+    while (arr.length < sys.ways.length) arr.push(key === 'gains' ? null : undefined);
+    c[key] = arr as CrossoverChoice[K];
+    return c[key] as NonNullable<CrossoverChoice[K]>;
+  };
+  const name = (i: number) => WAY_LABELS[sys.ways[i]!.id];
+
+  return (
+    <>
       <section className="card">
         <h2>Crossover points</h2>
         {sys.points.map((p, i) => {
@@ -358,155 +437,104 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           const pair =
             low && high && role && role !== 'main' ? pairScore(low, high, role) : undefined;
           return (
-            <div key={i}>
+            <div key={i} className="field-grid">
+              <NumberField
+                label={`${name(i)} → ${name(i + 1)}`}
+                node="filters"
+                unit="Hz"
+                value={choice.points[i]?.freq}
+                auto={p.freq}
+                onChange={(v) =>
+                  set((c) => {
+                    c.points[i] = { ...(c.points[i] ?? {}) };
+                    if (v === undefined) delete c.points[i].freq;
+                    else c.points[i].freq = v;
+                  })
+                }
+              />
+              <SelectField
+                label="Type"
+                node="filters"
+                value={p.family}
+                options={FAMILIES.map((f) => ({ value: f, label: FAMILY_LABELS[f] }))}
+                onChange={(v) =>
+                  set((c) => {
+                    c.points[i] = { ...(c.points[i] ?? {}), family: v };
+                    if (!FAMILY_ORDERS[v].includes(c.points[i].order ?? p.order)) {
+                      c.points[i].order = FAMILY_ORDERS[v].at(-1)!;
+                    }
+                  })
+                }
+              />
+              <SelectField
+                label="Slope"
+                node="filters"
+                value={p.order}
+                options={FAMILY_ORDERS[p.family].map((o) => ({
+                  value: o,
+                  label: `${o * 6} dB/oct`,
+                }))}
+                onChange={(v) =>
+                  set((c) => void (c.points[i] = { ...(c.points[i] ?? {}), order: v }))
+                }
+              />
               {pair && (
-                <p className="small">
+                <p className="small muted field-note">
                   <span className={`badge grade-${pair.grade}`}>
                     {GRADE_LABELS[pair.grade]} · {pair.score}/100
                   </span>{' '}
-                  usable window {hz(pair.window[0])} to {hz(pair.window[1])}
+                  works from {hz(pair.window[0])} to {hz(pair.window[1])}
                 </p>
               )}
-              <div className="field-grid">
-                <NumberField
-                  label={`${sys.ways[i]!.label.split(':')[0]} → ${sys.ways[i + 1]!.label.split(':')[0]}`}
-                  node="filters"
-                  unit="Hz"
-                  value={choice.points[i]?.freq}
-                  auto={p.freq}
-                  onChange={(v) =>
-                    set((c) => {
-                      c.points[i] = { ...(c.points[i] ?? {}) };
-                      if (v === undefined) delete c.points[i].freq;
-                      else c.points[i].freq = v;
-                    })
-                  }
-                />
-                <SelectField
-                  label="Type"
-                  node="filters"
-                  value={p.family}
-                  options={FAMILIES.map((f) => ({ value: f, label: FAMILY_LABELS[f] }))}
-                  onChange={(v) =>
-                    set((c) => {
-                      c.points[i] = { ...(c.points[i] ?? {}), family: v };
-                      if (!FAMILY_ORDERS[v].includes(c.points[i].order ?? p.order)) {
-                        c.points[i].order = FAMILY_ORDERS[v].at(-1)!;
-                      }
-                    })
-                  }
-                />
-                <SelectField
-                  label="Slope"
-                  node="filters"
-                  value={p.order}
-                  options={FAMILY_ORDERS[p.family].map((o) => ({
-                    value: o,
-                    label: `${o * 6} dB/oct (order ${o})`,
-                  }))}
-                  onChange={(v) =>
-                    set((c) => void (c.points[i] = { ...(c.points[i] ?? {}), order: v }))
-                  }
-                />
-              </div>
             </div>
           );
         })}
       </section>
 
       <section className="card">
-        <h2>Ways</h2>
+        <h2>Each way</h2>
         {sys.ways.map((w, i) => (
-          <div key={w.id} className="measurements">
-            <strong className="small">{w.label}</strong>
-            <p className="small muted">
-              {[
-                w.highPass ? `high-pass ${filterText(w.highPass)}` : '',
-                w.lowPass ? `low-pass ${filterText(w.lowPass)}` : '',
-              ]
-                .filter(Boolean)
-                .join(', ')}
-
-              {w.source === 'model'
-                ? ' · curve from the model'
-                : ` · measured FRD${w.splice ? ` above ${hz(w.splice)}` : ''}`}
-            </p>
-            <div className="field-grid">
+          <div key={w.id} className="field-grid">
+            <NumberField
+              label={`${name(i)} ${passive ? 'level offset' : 'level'}`}
+              node="filters"
+              unit="dB"
+              min={-60}
+              value={choice.gains?.[i] ?? undefined}
+              auto={passive ? 0 : w.gain}
+              onChange={(v) => set((c) => void (perWay(c, 'gains')[i] = v ?? null))}
+            />
+            <SelectField
+              label="Polarity"
+              node="filters"
+              value={
+                choice.inverted?.[i] === undefined ? 'auto' : choice.inverted[i] ? 'inv' : 'norm'
+              }
+              options={[
+                { value: 'auto', label: `Auto (${w.inverted ? 'inverted' : 'normal'})` },
+                { value: 'norm', label: 'Normal' },
+                { value: 'inv', label: 'Inverted' },
+              ]}
+              onChange={(v) =>
+                set((c) => {
+                  const arr = perWay(c, 'inverted');
+                  if (v === 'auto') delete arr[i];
+                  else arr[i] = v === 'inv';
+                })
+              }
+            />
+            {!passive && (
               <NumberField
-                label={passive ? 'Level offset' : 'Level'}
+                label="Delay"
                 node="filters"
-                unit="dB"
-                min={-60}
-                value={choice.gains?.[i] ?? undefined}
-                auto={passive ? 0 : w.gain}
-                onChange={(v) => set((c) => void (perWay(c, 'gains')[i] = v ?? null))}
+                unit="ms"
+                value={choice.delays?.[i] || undefined}
+                auto={0}
+                onChange={(v) => set((c) => void (perWay(c, 'delays')[i] = v ?? 0))}
               />
-              <SelectField
-                label="Polarity"
-                node="filters"
-                value={
-                  choice.inverted?.[i] === undefined ? 'auto' : choice.inverted[i] ? 'inv' : 'norm'
-                }
-                options={[
-                  { value: 'auto', label: `Automatic (${w.inverted ? 'inverted' : 'normal'})` },
-                  { value: 'norm', label: 'Normal' },
-                  { value: 'inv', label: 'Inverted' },
-                ]}
-                onChange={(v) =>
-                  set((c) => {
-                    const arr = perWay(c, 'inverted');
-                    if (v === 'auto') delete arr[i];
-                    else arr[i] = v === 'inv';
-                  })
-                }
-              />
-              {!passive && (
-                <NumberField
-                  label="Delay"
-                  node="filters"
-                  unit="ms"
-                  value={choice.delays?.[i] || undefined}
-                  auto={0}
-                  onChange={(v) => set((c) => void (perWay(c, 'delays')[i] = v ?? 0))}
-                />
-              )}
-            </div>
-            {w.network && !kit && (
-              <p className="small muted">
-                {parts.filter((p) => p.way === i).length} parts, about{' '}
-                {euros(parts.filter((p) => p.way === i).reduce((a, p) => a + p.price, 0))}; acoustic
-                slope within ± {w.networkError?.toFixed(1)} dB of the target.
-              </p>
             )}
           </div>
         ))}
-        {passive && parts.length > 0 && (
-          <>
-            <h3>
-              {kit ? 'Level resistors to add (one speaker)' : 'Schematic and parts (one speaker)'}
-            </h3>
-            {kit ? (
-              <p className="small">
-                Wire the {kit.brand} {kit.model} as supplied, then on each way listed below put the
-                series resistor between the board output and the driver + terminal, and the other
-                resistor across the driver terminals.
-              </p>
-            ) : (
-              <CrossoverSchematic sys={sys} parts={parts} />
-            )}
-            <PartsList sys={sys} parts={parts} speakers={project.build?.speakers ?? 2} />
-            <p className="small muted">
-              Tolerance: the loosest one for which neither extreme moves the sum by more than 0.5
-              dB. Prices are typical retail figures to compare designs, not quotes.
-            </p>
-          </>
-        )}
-        {sys.minImpedance && (
-          <p className="small">
-            Lowest impedance for the amplifier: {sys.minImpedance.value.toFixed(1)} Ω near{' '}
-            {hz(sys.minImpedance.freq)} (Impedance tab).
-          </p>
-        )}
         <NumberField
           label="Listening distance"
           node="filters"
@@ -515,35 +543,98 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           auto={2}
           onChange={(v) => set((c) => (v === undefined ? delete c.distance : (c.distance = v)))}
         />
-        {sys.notes.map((n, i) => (
-          <p key={i} className="notice small">
-            {n}
-          </p>
-        ))}
-        <button
-          type="button"
-          className="button"
-          onClick={() =>
-            download(
-              `${fileBase(project)}-crossover.txt`,
-              crossoverText(project, sys),
-              'text/plain',
-            )
-          }
-        >
-          {passive ? 'Download the parts list (text)' : 'Download the DSP settings (text)'}
-        </button>
-        <p className="small muted">
-          Summed at the listening point on the tweeter axis, with the path difference of each
-          driver. FRD phases are rebuilt as minimum phase; the acoustic centres (Drivers step) set
-          the timing between ways.
-          {passive &&
-            " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part. Two of each part for a pair of speakers."}
-        </p>
       </section>
-      <DspOutputs sys={sys} />
-      <Wiring sys={sys} speakers={project.build?.speakers ?? 2} />
-      <WiringOptions result={result} />
+
+      {hasDsp && (
+        <section className="card">
+          <h2>DSP</h2>
+          <div className="field-grid">
+            <SelectField<number>
+              label="EQ bands per output"
+              node="filters"
+              value={
+                sys.layout === 'dsp-passive'
+                  ? (choice.dspEq ?? 5)
+                  : choice.baffleEq === false
+                    ? 0
+                    : (choice.eqBands ?? 5)
+              }
+              options={[
+                ...(sys.layout === 'dsp-passive' ? [] : [{ value: 0, label: 'None' }]),
+                ...EQ_BAND_COUNTS.map((k) => ({ value: k, label: `${k}` })),
+              ]}
+              onChange={(v) =>
+                set((c) => {
+                  if (sys.layout === 'dsp-passive') c.dspEq = v;
+                  else {
+                    delete c.baffleEq;
+                    c.eqBands = v;
+                  }
+                })
+              }
+            />
+            <NumberField
+              label="Largest boost"
+              node="filters"
+              unit="dB"
+              value={choice.eqBoost}
+              auto={6}
+              onChange={(v) => set((c) => (v === undefined ? delete c.eqBoost : (c.eqBoost = v)))}
+            />
+          </div>
+        </section>
+      )}
+
+      {passive && (
+        <section className="card">
+          <h2>Passive parts</h2>
+          {!kit && (
+            <div className="field-grid">
+              <SelectField<'precision' | 'cost'>
+                label="Optimise for"
+                node="filters"
+                value={choice.goal ?? 'precision'}
+                options={[
+                  { value: 'precision', label: 'Precision' },
+                  { value: 'cost', label: 'Cost (fewer, cheaper parts)' },
+                ]}
+                onChange={(v) => set((c) => void (c.goal = v))}
+              />
+              <SelectField
+                label="Coils"
+                node="filters"
+                value={choice.coil ?? 'air'}
+                options={[
+                  { value: 'air', label: 'Air core' },
+                  { value: 'iron', label: 'Iron core' },
+                ]}
+                onChange={(v) => set((c) => void (c.coil = v))}
+              />
+              <SelectField
+                label="Baffle step cell"
+                node="filters"
+                value={(choice.baffleStep ?? !choice.dspEq) ? 'on' : 'off'}
+                options={[
+                  { value: 'on', label: 'On' },
+                  { value: 'off', label: 'Off' },
+                ]}
+                onChange={(v) => set((c) => void (c.baffleStep = v === 'on'))}
+              />
+              <SelectField
+                label="Zobel"
+                node="filters"
+                value={choice.zobel === false ? 'off' : 'on'}
+                options={[
+                  { value: 'on', label: 'On' },
+                  { value: 'off', label: 'Off' },
+                ]}
+                onChange={(v) => set((c) => void (c.zobel = v === 'on'))}
+              />
+            </div>
+          )}
+          <BoardChoice result={result} />
+        </section>
+      )}
     </>
   );
 }
@@ -725,7 +816,7 @@ function BoardChoice({ result }: { result: ProjectResult }) {
       p.crossover.points = [];
     });
   return (
-    <section className="card">
+    <>
       <SelectField<string>
         label="Crossover board"
         node="filters"
@@ -792,6 +883,6 @@ function BoardChoice({ result }: { result: ProjectResult }) {
           they cannot follow a driver&apos;s real impedance, its baffle step or a louder tweeter.
         </p>
       )}
-    </section>
+    </>
   );
 }
