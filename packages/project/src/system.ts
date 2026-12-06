@@ -44,7 +44,7 @@ import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
-import { kitById, kitLadder, kitLoad, type CrossoverKit } from './kits.ts';
+import { kitById, kitLadder, kitLoad, kitPad, type CrossoverKit } from './kits.ts';
 import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
 
 /**
@@ -592,8 +592,30 @@ function system(input: SystemInput): SystemResult | undefined {
     ];
     full.forEach((w, i) => {
       const load = kitLoad(ratings[i]!, w.driver?.driver.electrical.zNominal?.value);
-      const ladder = kitLadder(kit, i, load);
-      const r = ladderResponse(ladder, freq, complexZ(w.impedance, w.impedancePhase));
+      const zLoad = complexZ(w.impedance, w.impedancePhase);
+      let ladder = kitLadder(kit, i, load);
+      if (i > 0) {
+        // The board has no level adjustment: an L-pad after it on a louder way.
+        const hp = kit.points[i - 1]!.freq;
+        const lp = kit.points[i]?.freq;
+        const level = ref + (choice.gains?.[i] ?? 0);
+        const pad = kitPad({
+          ladder,
+          freqs: freq,
+          driverDb: w.db,
+          load: zLoad,
+          target: freq.map((_, k) => level + stepPart[k]!),
+          band: [hp * 1.5, lp ? lp / 1.5 : 16000],
+          rating: load,
+        });
+        ladder = pad.ladder;
+        if (pad.padDb > 0) {
+          notes.push(
+            `${WAY_LABELS[w.id]}: ${pad.padDb.toFixed(1)} dB louder than the woofer: an L-pad of two stock resistors goes between the board output and the driver (parts list).`,
+          );
+        }
+      }
+      const r = ladderResponse(ladder, freq, zLoad);
       full[i] = {
         ...w,
         gain: 0,
@@ -615,7 +637,7 @@ function system(input: SystemInput): SystemResult | undefined {
       ),
     ).map((z) => abs(z));
     notes.push(
-      `Ready-made board ${kit.brand} ${kit.model}: modelled as a textbook network for a resistive load (${kit.note}) and simulated with the real drivers. No level adjustment: a louder tweeter stays louder.`,
+      `Ready-made board ${kit.brand} ${kit.model}: modelled as a textbook network for a resistive load (${kit.note}) and simulated with the real drivers.`,
     );
   } else if (passive) {
     // Each way: a ladder fitted to its acoustic target (DESIGN.md, section 10.11).
@@ -877,12 +899,13 @@ export interface CrossoverPart {
 
 /** Parts list of a passive crossover, numbered from the woofer up (one speaker). */
 export function crossoverParts(sys: SystemResult): CrossoverPart[] {
-  // A ready-made board is bought whole.
-  if (sys.kit) return [];
+  // A ready-made board is bought whole: only the parts added to it (L-pads) are listed.
+  const added = (role: ElementRole) => !sys.kit || role === 'pad';
   const count: Record<string, number> = { L: 0, C: 0, R: 0 };
   const out: CrossoverPart[] = [];
   sys.ways.forEach((w, k) => {
     for (const e of w.network?.elements ?? []) {
+      if (!added(e.role)) continue;
       for (const p of e.parts) {
         count[p.kind]!++;
         const core = p.core ?? w.network?.core ?? 'air';

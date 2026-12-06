@@ -1,4 +1,12 @@
-import type { FilterFamily, Ladder, NetElement } from '@boxwright/engine';
+import {
+  abs,
+  ladderResponse,
+  STOCK,
+  type Complex,
+  type FilterFamily,
+  type Ladder,
+  type NetElement,
+} from '@boxwright/engine';
 
 /**
  * Ready-made passive crossover boards (DESIGN.md, section 10.15). Their part
@@ -112,4 +120,72 @@ export function kitLadder(kit: CrossoverKit, way: number, load: number): Ladder 
     );
   }
   return { elements: els, core: 'air' };
+}
+
+/**
+ * Boards have no level adjustment: a way louder than the woofer needs an
+ * L-pad between the board output and the driver (series R, then R across the
+ * driver). Stock resistors are chosen so that the way's mean level in its band
+ * meets the target, without the load the board sees dropping below 80 % of the
+ * section's rating. Returns the ladder unchanged when the way is not louder.
+ */
+export function kitPad(input: {
+  ladder: Ladder;
+  freqs: number[];
+  driverDb: number[];
+  load: Complex[];
+  /** What the way should give, dB, per frequency. */
+  target: number[];
+  /** Band where the level is judged, Hz. */
+  band: [number, number];
+  /** Rating of the board section, Ω. */
+  rating: number;
+}): { ladder: Ladder; padDb: number } {
+  const { ladder, freqs, driverDb, load, target, band, rating } = input;
+  const idx = freqs.flatMap((f, i) => (f >= band[0] && f <= band[1] ? [i] : []));
+  if (!idx.length) return { ladder, padDb: 0 };
+  const evaluate = (l: Ladder) => {
+    const r = ladderResponse(l, freqs, load);
+    let s = 0;
+    for (const i of idx) s += driverDb[i]! + 20 * Math.log10(abs(r.h[i]!) || 1e-12) - target[i]!;
+    const zMin = Math.min(...idx.map((i) => abs(r.zin[i]!)));
+    return { excess: s / idx.length, zMin };
+  };
+  const base = evaluate(ladder);
+  if (base.excess < 1) return { ladder, padDb: 0 };
+  const k = 10 ** (-base.excess / 20);
+  const near = (ideal: number) => {
+    const list = STOCK.R;
+    const at = list.reduce(
+      (b, v, i) => (Math.abs(Math.log(v / ideal)) < Math.abs(Math.log(list[b]! / ideal)) ? i : b),
+      0,
+    );
+    return list.slice(Math.max(0, at - 2), at + 3);
+  };
+  const withPad = (rs: number, rp: number | undefined): Ladder => ({
+    ...ladder,
+    elements: [
+      ...ladder.elements,
+      { place: 'series', parts: [{ kind: 'R', value: rs }], role: 'pad' },
+      ...(rp
+        ? [
+            {
+              place: 'shunt' as const,
+              parts: [{ kind: 'R' as const, value: rp }],
+              role: 'pad' as const,
+            },
+          ]
+        : []),
+    ],
+  });
+  let best: { ladder: Ladder; cost: number } | undefined;
+  for (const rs of near(rating * (1 - k))) {
+    for (const rp of [...near((rating * k) / (1 - k)), undefined]) {
+      const l = withPad(rs, rp);
+      const e = evaluate(l);
+      const cost = Math.abs(e.excess) + 10 * Math.max(0, 0.8 * rating - e.zMin) + (rp ? 0 : 0.05);
+      if (!best || cost < best.cost) best = { ladder: l, cost };
+    }
+  }
+  return { ladder: best!.ladder, padDb: base.excess - evaluate(best!.ladder).excess };
 }

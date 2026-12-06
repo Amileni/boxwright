@@ -489,12 +489,21 @@ describe('part tolerances and ready-made boards', () => {
     for (const p of parts) expect([0.1, 0.05, 0.02, 0.01]).toContain(p.tolerance);
   });
 
-  it('simulates a ready-made board with its own points, bought whole', () => {
+  it('simulates a ready-made board with its own points, an L-pad on the louder tweeter', () => {
     const s = computeProject(build('dayton-xo2w-3.5k')).system!;
     expect(s.kit?.model).toBe('XO2W-3.5K');
     expect(s.points[0]).toMatchObject({ freq: 3500, family: 'LR', order: 2 });
-    expect(crossoverParts(s)).toHaveLength(0);
     expect(s.ways.every((w) => w.network)).toBe(true);
+    // Bought whole: only the two L-pad resistors of the tweeter are listed.
+    const parts = crossoverParts(s);
+    expect(parts.map((p) => [p.way, p.role, p.part.kind])).toEqual([
+      [1, 'pad', 'R'],
+      [1, 'pad', 'R'],
+    ]);
+    // The tweeter band then sits near the expected curve, not 4–5 dB above it.
+    const f = s.sum.freq;
+    const band = f.flatMap((x, i) => (x > 6000 && x < 14000 ? [s.sum.db[i]! - s.target[i]!] : []));
+    expect(Math.abs(band.reduce((a, b) => a + b, 0) / band.length)).toBeLessThan(1.5);
   });
 
   it('ranks the calculated crossover against the boards', () => {

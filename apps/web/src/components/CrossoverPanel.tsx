@@ -42,12 +42,23 @@ const eqLabel = (b: EqBand) =>
 /** DSP settings per way (active) or the parts list (passive), as text. */
 export function crossoverText(project: Project, sys: SystemResult): string {
   if (sys.kit) {
-    return `Boxwright - ${project.name} - passive crossover
-
-Ready-made board: ${sys.kit.brand} ${sys.kit.model}
-${sys.kit.url}
-${sys.kit.note}
-`;
+    const pads = crossoverParts(sys);
+    const lines = [
+      `Boxwright - ${project.name} - passive crossover`,
+      '',
+      `Ready-made board: ${sys.kit.brand} ${sys.kit.model}`,
+      sys.kit.url,
+      sys.kit.note,
+    ];
+    if (pads.length) {
+      lines.push('', 'Added L-pads (between the board output and the driver), for ONE speaker:');
+      for (const p of pads) {
+        lines.push(
+          `  ${sys.ways[p.way]!.label} ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)} ${tol(p.tolerance)}, ${p.spec}`,
+        );
+      }
+    }
+    return `${lines.join('\n')}\n`;
   }
   if (sys.ways.some((w) => w.network)) {
     const lines = [`Boxwright - ${project.name} - passive crossover, parts for ONE speaker`, ''];
@@ -368,7 +379,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
                 />
               )}
             </div>
-            {w.network && (
+            {w.network && !kit && (
               <p className="small muted">
                 {parts.filter((p) => p.way === i).length} parts, about{' '}
                 {euros(parts.filter((p) => p.way === i).reduce((a, p) => a + p.price, 0))}; acoustic
@@ -379,8 +390,18 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
         ))}
         {passive && parts.length > 0 && (
           <>
-            <h3>Schematic and parts (one speaker)</h3>
-            <CrossoverSchematic sys={sys} parts={parts} />
+            <h3>
+              {kit ? 'Level resistors to add (one speaker)' : 'Schematic and parts (one speaker)'}
+            </h3>
+            {kit ? (
+              <p className="small">
+                Wire the {kit.brand} {kit.model} as supplied, then on each way listed below put the
+                series resistor between the board output and the driver + terminal, and the other
+                resistor across the driver terminals.
+              </p>
+            ) : (
+              <CrossoverSchematic sys={sys} parts={parts} />
+            )}
             <PartsList sys={sys} parts={parts} speakers={project.build?.speakers ?? 2} />
             <p className="small muted">
               Tolerance: the loosest one for which neither extreme moves the sum by more than 0.5
@@ -628,7 +649,7 @@ function BoardChoice({ result }: { result: ProjectResult }) {
           <a href={kit.url} target="_blank" rel="noreferrer">
             {kit.brand} {kit.model}
           </a>
-          : {kit.note} Bought whole: no parts list.
+          : {kit.note} Bought whole; a louder way gets an L-pad of two resistors after it.
         </p>
       )}
       <button
