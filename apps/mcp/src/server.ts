@@ -2,7 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { compareKits, computeProject } from '@boxwright/project';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compareKits, computeProject, kitById } from '@boxwright/project';
 import { z } from 'zod';
 import {
   attachCurve,
@@ -18,6 +20,7 @@ import {
   searchDrivers,
   summarise,
 } from './boxwright.ts';
+import { compareSpecs, downloadMeasurements, findProduct, readProduct, slug } from './retailer.ts';
 
 /**
  * Boxwright as an MCP server (stdio): the same calculations as the web app,
@@ -256,6 +259,82 @@ server.registerTool(
       minImpedanceOhm: c.minImpedance && +c.minImpedance.toFixed(2),
     })),
   ),
+);
+
+/** A product page address, a bank driver or a crossover board → its page and bank record. */
+async function retailerProduct(ref: string) {
+  if (/^https?:\/\//.test(ref)) return { url: ref, driver: undefined };
+  const driver = findDriver(ref);
+  const kit = driver ? undefined : kitById(ref);
+  if (!driver && !kit) throw new Error(`Unknown driver or board: ${ref}. Give the page address.`);
+  const brand = driver?.brand ?? kit!.brand;
+  const model = driver?.model ?? kit!.model;
+  return { url: await findProduct(brand, model), driver };
+}
+
+server.registerTool(
+  'retailer_product',
+  {
+    description:
+      'Read the Soundimports (soundimports.eu) product page of a driver or crossover board: price incl. VAT, availability, stock and restock date, the retailer specification list, links to the datasheet and measurement files, and, for a bank driver, its specifications compared with the bank. One page at a time, following the shop robots.txt (2 s between requests, cached for an hour).',
+    inputSchema: {
+      ref: z
+        .string()
+        .describe(
+          'Bank driver id or model ("PC83-4"), crossover board id ("dayton-xo2w-2.5k") or a soundimports.eu product page address.',
+        ),
+    },
+  },
+  run(async (a) => {
+    const { url, driver } = await retailerProduct(a.ref);
+    const product = await readProduct(url);
+    const comparison = driver ? compareSpecs(product.specs, driver) : undefined;
+    const differences = comparison?.filter((c) => Math.abs(c.differencePct ?? 0) > 3);
+    return {
+      ...product,
+      ...(driver
+        ? {
+            bankDriver: driver.id,
+            comparison,
+            note: differences?.length
+              ? `Differs from the bank by more than 3 % on: ${differences.map((d) => d.field).join(', ')}. The bank keeps the maker's figures; check the datasheet.`
+              : 'Matches the bank within 3 %.',
+          }
+        : {}),
+    };
+  }),
+);
+
+server.registerTool(
+  'retailer_measurements',
+  {
+    description:
+      "Download a driver's measurement archive from Soundimports and keep its FRD (response, per angle) and ZMA (impedance) files. Give a project and a way to attach the on-axis FRD and the ZMA to it directly; otherwise use the returned paths with import_curve.",
+    inputSchema: {
+      ref: z
+        .string()
+        .describe('Bank driver id or model, or a soundimports.eu product page address.'),
+      dir: z
+        .string()
+        .optional()
+        .describe('Folder to write the files to (default: a boxwright folder in the system temp).'),
+      ...projectArg,
+      way: z.enum(['main', 'mid', 'tweeter']).optional().describe('Way to attach the curves to.'),
+    },
+  },
+  run(async (a) => {
+    const { url } = await retailerProduct(a.ref);
+    const product = await readProduct(url);
+    const dir = a.dir ?? join(tmpdir(), 'boxwright', slug(product.sku ?? a.ref));
+    const files = await downloadMeasurements(product, dir);
+    if (!a.way || (!a.project && !a.path)) return { source: product.documents.measurements, files };
+    let project = getProject(a);
+    const frd = files.find((f) => f.kind === 'frd' && (f.angle ?? 0) === 0);
+    const zma = files.find((f) => f.kind === 'zma');
+    if (frd) project = attachCurve(project, frd.path, a.way, 'frd');
+    if (zma) project = attachCurve(project, zma.path, a.way, 'zma');
+    return { source: product.documents.measurements, files, summary: summarise(project), project };
+  }),
 );
 
 server.registerTool(

@@ -425,7 +425,7 @@ A "Filters" step (between Enclosure and Cutting) shapes the response of the chos
 
 **Active crossover.** Analog prototypes: Butterworth 1–4, Linkwitz-Riley 2 and 4, Bessel 2–4 (−3 dB at the corner). Default points: woofer → tweeter at max(2.2 × Fs of the tweeter, 1.5 kHz), at most 2.5 × the woofer piston limit; woofer → midrange at 0.4 × the woofer piston limit, between 250 and 500 Hz; LR4. Levels are matched to the woofer below the first point (0.5 dB steps); when the user has not chosen, each way's polarity is the one that sums flatter over two octaves around its crossover. The sum is complex, at a listening point on the tweeter axis (2 m by default), with each driver's path difference. A dip of more than 6 dB near a crossover point is reported. Output: curves of each way and the sum, a text file of DSP settings, the PDF.
 
-**Still to come in lot 3**: VituixCAD / WinISD importers, the first network connector and retailer links.
+**Still to come in lot 3**: VituixCAD / WinISD importers, retailer links in the web app (the first connector, Soundimports, works through the MCP server: section 11.4).
 
 ### 10.10 Driver pairing
 
@@ -568,6 +568,8 @@ Mechanical data missing from Boxdex is filled as `estimated` from the nominal si
 ### 11.4 Network connectors (lot 3)
 
 Node script per source in `connectors/<source>/`: robots.txt check, rate limit, cache, normalised output (partial `Driver` + provenance), disagreement report. Run manually (`workflow_dispatch`) or on a schedule; it **opens a pull request**, never commits directly. Source priority: manufacturer > third-party database > retailer. Retailer connectors collect product links; prices only if cheap to maintain.
+
+**First connector: Soundimports, on demand through the MCP server** (`apps/mcp/src/retailer.ts`, tools `retailer_product` and `retailer_measurements`). It finds the product page from the shop sitemap, follows robots.txt (allowed paths, crawl delay) and caches pages for an hour. It reads the schema.org `Product` (price incl. VAT, availability), the stock and restock lines, and the specification list, which is compared field by field with the bank, never written into it. It also downloads the measurement archive and keeps its FRD (per angle) and ZMA files. A scheduled snapshot for the web app (prices and stock of bank items, by pull request) is still to come.
 
 ---
 
