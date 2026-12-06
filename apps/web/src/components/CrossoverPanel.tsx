@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { FAMILY_LABELS, FAMILY_ORDERS, type EqBand, type FilterFamily } from '@boxwright/engine';
 import {
   GRADE_LABELS,
@@ -48,6 +49,13 @@ export function crossoverText(project: Project, sys: SystemResult): string {
     lines.push(
       `${parts.length} parts per speaker, about ${Math.round(parts.reduce((a, p) => a + p.price, 0))} EUR (typical retail, for comparison only).`,
     );
+    const n = project.build?.speakers ?? 2;
+    lines.push('', `Shopping list for ${n} speaker${n > 1 ? 's' : ''}`);
+    for (const g of groupParts(parts)) {
+      lines.push(
+        `  ${g.refs.length * n} x ${fmt(g.value, PART_UNIT[g.kind], 3)}, ${g.spec} (${g.refs.join(', ')})`,
+      );
+    }
     return `${lines.join('\n')}\n`;
   }
   const lines = [`Boxwright - ${project.name} - active crossover`, ''];
@@ -356,36 +364,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           <>
             <h3>Schematic and parts (one speaker)</h3>
             <CrossoverSchematic sys={sys} parts={parts} />
-            <table className="params">
-              <thead>
-                <tr>
-                  <th scope="col">Ref</th>
-                  <th scope="col">Value</th>
-                  <th scope="col">Part</th>
-                  <th scope="col">Way</th>
-                  <th scope="col">Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {parts.map((p) => (
-                  <tr key={p.ref}>
-                    <th scope="row">{p.ref}</th>
-                    <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
-                    <td>{p.spec}</td>
-                    <td>{sys.ways[p.way]!.label.split(':')[0]}</td>
-                    <td>{euros(p.price)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row" colSpan={4}>
-                    {parts.length} parts per speaker, about (pair: twice)
-                  </th>
-                  <td>{euros(parts.reduce((a, p) => a + p.price, 0))}</td>
-                </tr>
-              </tfoot>
-            </table>
+            <PartsList sys={sys} parts={parts} speakers={project.build?.speakers ?? 2} />
             <p className="small muted">
               Prices are typical retail figures to compare designs, not quotes.
             </p>
@@ -431,6 +410,154 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part. Two of each part for a pair of speakers."}
         </p>
       </section>
+    </>
+  );
+}
+
+/** One line of the shopping list: identical parts bought together. */
+interface PartGroup {
+  key: string;
+  kind: 'L' | 'C' | 'R';
+  value: number;
+  spec: string;
+  refs: string[];
+  price: number;
+}
+
+/**
+ * Identical parts grouped: same kind and value, same coil core. Capacitors take
+ * the stricter type when one of them must be MKP; level resistors are ordinary
+ * resistors.
+ */
+export function groupParts(parts: ReturnType<typeof crossoverParts>): PartGroup[] {
+  const groups = new Map<string, PartGroup>();
+  for (const p of parts) {
+    const core = p.part.kind === 'L' ? (p.part.core ?? 'air') : '';
+    const key = `${p.part.kind}|${p.part.value}|${core}`;
+    const spec = p.part.kind === 'R' ? '10 W cement resistor' : p.spec;
+    const g = groups.get(key);
+    if (!g) {
+      groups.set(key, {
+        key,
+        kind: p.part.kind,
+        value: p.part.value,
+        spec,
+        refs: [p.ref],
+        price: p.price,
+      });
+    } else {
+      g.refs.push(p.ref);
+      if (p.part.kind === 'C' && p.spec.includes('(MKP)')) g.spec = p.spec;
+    }
+  }
+  const order = { L: 0, C: 1, R: 2 };
+  return [...groups.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.value - b.value);
+}
+
+/** The parts by reference (as on the schematic) or as a shopping list. */
+function PartsList({
+  sys,
+  parts,
+  speakers,
+}: {
+  sys: SystemResult;
+  parts: ReturnType<typeof crossoverParts>;
+  speakers: number;
+}) {
+  const [view, setView] = useState<'refs' | 'shopping'>('refs');
+  const total = parts.reduce((a, p) => a + p.price, 0);
+  return (
+    <>
+      <div className="tabs" role="tablist" aria-label="Parts list">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'refs'}
+          className={view === 'refs' ? 'tab active' : 'tab'}
+          onClick={() => setView('refs')}
+        >
+          By reference
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === 'shopping'}
+          className={view === 'shopping' ? 'tab active' : 'tab'}
+          onClick={() => setView('shopping')}
+        >
+          Shopping list
+        </button>
+      </div>
+      {view === 'refs' ? (
+        <table className="params">
+          <thead>
+            <tr>
+              <th scope="col">Ref</th>
+              <th scope="col">Value</th>
+              <th scope="col">Part</th>
+              <th scope="col">Way</th>
+              <th scope="col">Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            {parts.map((p) => (
+              <tr key={p.ref}>
+                <th scope="row">{p.ref}</th>
+                <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
+                <td>{p.spec}</td>
+                <td>{sys.ways[p.way]!.label.split(':')[0]}</td>
+                <td>{euros(p.price)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={4}>
+                {parts.length} parts per speaker
+              </th>
+              <td>{euros(total)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      ) : (
+        <table className="params">
+          <thead>
+            <tr>
+              <th scope="col">Qty</th>
+              <th scope="col">Value</th>
+              <th scope="col">Part</th>
+              <th scope="col">Refs</th>
+              <th scope="col">Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groupParts(parts).map((g) => (
+              <tr key={g.key}>
+                <th scope="row">
+                  {g.refs.length * speakers}
+                  <span className="muted small">
+                    {' '}
+                    ({g.refs.length} × {speakers})
+                  </span>
+                </th>
+                <td>{fmt(g.value, PART_UNIT[g.kind], 2)}</td>
+                <td>{g.spec}</td>
+                <td>{g.refs.join(', ')}</td>
+                <td>{euros(g.price * g.refs.length * speakers)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colSpan={4}>
+                {parts.length * speakers} parts for {speakers} speaker{speakers > 1 ? 's' : ''} (
+                {groupParts(parts).length} different)
+              </th>
+              <td>{euros(total * speakers)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      )}
     </>
   );
 }
