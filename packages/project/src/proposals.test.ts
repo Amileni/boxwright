@@ -12,6 +12,8 @@ import {
 } from '@boxwright/engine';
 import {
   ELECTRONICS_VOLUME,
+  amplifierPower,
+  compareAmplifiers,
   compareKits,
   crossoverParts,
   speakerImpedance,
@@ -529,6 +531,48 @@ describe('part tolerances and ready-made boards', () => {
     expect(c.every((x) => !x.kit || x.kit.ways === 2)).toBe(true);
     for (let i = 1; i < c.length; i++) expect(c[i]!.rms).toBeGreaterThanOrEqual(c[i - 1]!.rms);
     expect(c.find((x) => !x.kit)).toBeDefined();
+  });
+});
+
+describe('amplifier power', () => {
+  function build(mode: 'active' | 'passive') {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    p.driver = byModel('PC83-4');
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel('DC28F-8') }];
+    p.crossover = { mode, points: [] };
+    return p;
+  }
+
+  it('gives one channel per way in active, one per speaker in passive', () => {
+    const active = amplifierPower(build('active'), computeProject(build('active')))!;
+    const passive = amplifierPower(build('passive'), computeProject(build('passive')))!;
+    expect(active.channels.map((c) => c.label)).toEqual(['Woofer', 'Tweeter']);
+    expect(active.channels.map((c) => c.impedance)).toEqual([4, 8]);
+    expect(passive.channels).toHaveLength(1);
+    // The passive network loses level: the speaker is less sensitive.
+    expect(passive.sensitivity).toBeLessThan(active.sensitivity);
+    for (const c of [...active.channels, ...passive.channels]) {
+      expect(c.peak).toBeCloseTo(c.average * 10, 6);
+      expect(c.recommended).toBeGreaterThan(0);
+      if (c.driverRms) expect(c.recommended).toBeLessThanOrEqual(2 * c.driverRms + 10);
+    }
+  });
+
+  it('scales with the level asked: +10 dB is ten times the power', () => {
+    const p = build('passive');
+    const base = amplifierPower(p, computeProject(p))!.channels[0]!.average;
+    p.targets = { ...p.targets, spl: amplifierPower(p, computeProject(p))!.spl + 10 };
+    expect(amplifierPower(p, computeProject(p))!.channels[0]!.average).toBeCloseTo(base * 10, 3);
+  });
+
+  it('compares the filtering options of the same speaker', () => {
+    const opts = compareAmplifiers(build('passive'));
+    expect(opts.map((o) => o.label)).toEqual(['Active (DSP)', 'Passive crossover']);
+    expect(opts[0]!.channels).toBe(4);
+    expect(opts[1]!.channels).toBe(2);
   });
 });
 

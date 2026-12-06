@@ -15,3 +15,4 @@ export * from './pairing.ts';
 export * from './impedance.ts';
 export * from './kits.ts';
 export * from './kit-compare.ts';
+export * from './amplifier.ts';

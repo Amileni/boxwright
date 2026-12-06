@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseCurve, parseDriver, type Driver } from '@boxwright/drivers';
 import {
   CROSSOVER_KITS,
+  amplifierPower,
   computeProject,
   crossoverParts,
   newProject,
@@ -248,6 +249,7 @@ export function summarise(
   const at = (f: number) => sel?.response.freq.findIndex((x) => x >= f) ?? -1;
   const z = sel ? speakerImpedance(project, result) : undefined;
   const parts = sys ? crossoverParts(sys) : [];
+  const amp = amplifierPower(project, result);
   const dev = sys
     ? sys.sum.db.flatMap((v, i) =>
         sys.sum.freq[i]! >= 150 && sys.sum.freq[i]! <= 15000 ? [Math.abs(v - sys.target[i]!)] : [],
@@ -353,6 +355,21 @@ export function summarise(
         notes: sys.notes,
       },
     impedance: z && { nominalOhm: z.nominal, minOhm: r1(z.min, 2), atHz: Math.round(z.minFreq) },
+    amplifier: amp && {
+      forListenerDb: amp.spl,
+      distanceM: amp.distance,
+      peakHeadroomDb: amp.headroom,
+      channels: amp.channels.map((c) => ({
+        channel: c.label,
+        loadOhm: c.impedance,
+        averageW: r1(c.average),
+        peakW: Math.round(c.peak),
+        recommendedW: c.recommended,
+        limitedByDriver: c.limitedByDriver ?? false,
+        driverRmsW: c.driverRms,
+      })),
+      notes: amp.notes,
+    },
   };
 }
 

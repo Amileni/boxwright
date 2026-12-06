@@ -8,6 +8,7 @@ import {
   type FilterResult,
   type ProjectResult,
 } from '@boxwright/project';
+import { AmplifierCard } from '../components/AmplifierCard.tsx';
 import { CrossoverPanel } from '../components/CrossoverPanel.tsx';
 import { Choice, NumberField, SelectField } from '../components/fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
@@ -65,6 +66,7 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
         </p>
         <CrossoverPanel result={result} />
         <ImpedanceNote result={result} />
+        <AmplifierCard result={result} />
         <Electronics
           choice={electronics}
           set={set}
@@ -128,6 +130,7 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
 
       {f && <FilterOutput result={result} filters={f} />}
       {mode && <ImpedanceNote result={result} />}
+      {mode && <AmplifierCard result={result} />}
 
       {mode && <Electronics choice={choice!} set={set} result={result} />}
       <PortNote result={result} highPass={!!f?.digital?.highPass} />
