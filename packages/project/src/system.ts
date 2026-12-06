@@ -81,6 +81,8 @@ export interface WayResult {
   gain: number;
   inverted: boolean;
   delay: number;
+  /** Bi-amped midrange: the filter its DSP output adds before the network. */
+  dsp?: { highPass?: CrossoverFilter; lowPass?: CrossoverFilter };
   /** Passive crossover: the network of this way, its transfer and input impedance. */
   network?: Ladder;
   /** Fit of the acoustic slope, RMS dB. */
@@ -98,7 +100,37 @@ export interface WayResult {
   targetDb?: number[];
 }
 
+/** How the amplification is laid out (DESIGN.md, section 10.18). */
+export type AmpLayout = 'active' | 'passive' | 'dsp-passive' | 'biamp';
+
+/** One amplifier channel of one speaker, and the DSP output feeding it. */
+export interface ChannelPlan {
+  label: string;
+  /** Ways it drives, indices in `ways`. */
+  ways: number[];
+  /** Through a passive network. */
+  passive: boolean;
+  /** What the amplifier channel sees, Ω, on the response grid. */
+  impedance: number[];
+  /** The DSP output feeding it; absent when the amplifier takes the source directly. */
+  dsp?: {
+    highPass?: CrossoverFilter;
+    lowPass?: CrossoverFilter;
+    eq: EqBand[];
+    gain: number;
+    delay: number;
+    inverted: boolean;
+    /** Transfer of the DSP output (filters, EQ, gain), dB. */
+    db: number[];
+  };
+}
+
 export interface SystemResult {
+  layout: AmpLayout;
+  /** Amplifier channels of one speaker, low to high. */
+  channels: ChannelPlan[];
+  /** Passive with a DSP in front: EQ bands on the speaker input. */
+  inputEq?: EqBand[];
   ways: WayResult[];
   /** Crossover points as used (defaults filled in), low to high. */
   points: CrossoverFilter[];
@@ -430,6 +462,18 @@ function system(input: SystemInput): SystemResult | undefined {
     }
   }
   const passive = choice.mode === 'passive';
+  // Passive with a DSP in front (EQ only), or bi-amped (woofer on the DSP): the
+  // DSP can lift the bass, so the level reference is the active one.
+  const biamp = passive && !!choice.biamp && ways.length === 3 && !choice.kit;
+  const dspFront = passive && !biamp && (choice.dspEq ?? 0) > 0;
+  const dspLifts = biamp || dspFront;
+  if (passive && choice.biamp && !biamp) {
+    notes.push(
+      ways.length !== 3
+        ? 'Bi-amping splits a three-way speaker (woofer on the DSP, midrange and tweeter passive); with two ways it would be the fully active crossover.'
+        : 'Bi-amping is not available with a ready-made board.',
+    );
+  }
   // Floor of the finished speaker: 80 % of its rated impedance (IEC 60268-5).
   const zTarget = targetImpedance(project);
   // A passive network cannot raise the woofer's impedance without burning power
@@ -501,9 +545,10 @@ function system(input: SystemInput): SystemResult | undefined {
   const f3 = input.main.sim ? Math.max(150, 3 * input.main.sim.fs) : 200;
   const lfLo = Math.max(60, 1.5 * (input.mainF3 ?? 50));
   const lfHi = Math.max(lfLo * 1.5, Math.min(2.5 * lfLo, f1 / 4));
-  const ref = passive
-    ? meanOver(freq, main.db, lfLo, lfHi) - meanOver(freq, stepPart, lfLo, lfHi)
-    : meanOver(freq, main.db, f1 / 4, f1 / 1.6) - meanOver(freq, stepPart, f1 / 4, f1 / 1.6);
+  const ref =
+    passive && !dspLifts
+      ? meanOver(freq, main.db, lfLo, lfHi) - meanOver(freq, stepPart, lfLo, lfHi)
+      : meanOver(freq, main.db, f1 / 4, f1 / 1.6) - meanOver(freq, stepPart, f1 / 4, f1 / 1.6);
   const lowEnd = (f: number) =>
     input.mainF3 ? butterworthHighPassDb(f, input.mainF3, input.mainOrder ?? 2) : 0;
   // The expected sum: flat at the reference, the share of the baffle step the
@@ -537,7 +582,10 @@ function system(input: SystemInput): SystemResult | undefined {
       // Passive: the network replaces the filters. Active: filters, plus the EQ.
       ...(w.transfer ? { transfer: w.transfer } : {}),
       ...(w.network
-        ? {}
+        ? {
+            ...(w.dsp?.highPass ? { highPass: w.dsp.highPass } : {}),
+            ...(w.dsp?.lowPass ? { lowPass: w.dsp.lowPass } : {}),
+          }
         : {
             ...(w.highPass ? { highPass: w.highPass } : {}),
             ...(w.lowPass ? { lowPass: w.lowPass } : {}),
@@ -554,10 +602,12 @@ function system(input: SystemInput): SystemResult | undefined {
   // curve can be trusted (the piston limit without an FRD) the EQ stays flat;
   // the stop bands are weighted lightly so no band boosts what a filter cuts
   // (DESIGN.md, section 10.9).
-  const eqBands = passive || choice.baffleEq === false ? 0 : (choice.eqBands ?? 5);
+  const eqBands = (passive && !biamp) || choice.baffleEq === false ? 0 : (choice.eqBands ?? 5);
   const eqCandidates: ({ bands: EqBand[]; transfer: Complex[] } | undefined)[] = [];
   if (eqBands > 0 && full.length > 1) {
     full.forEach((w, i) => {
+      // Bi-amped: only the woofer has its own DSP output.
+      if (biamp && i > 0) return;
       const trusted = w.source === 'model' ? (w.driver?.pistonLimit ?? 20000) : 20000;
       const lo = w.highPass ? w.highPass.freq / 1.5 : Math.max(40, 1.5 * (input.mainF3 ?? 30));
       const hi = Math.min(w.lowPass ? w.lowPass.freq * 1.5 : 20000, trusted, 20000);
@@ -655,6 +705,10 @@ function system(input: SystemInput): SystemResult | undefined {
   } else if (passive) {
     // Each way: a ladder fitted to its acoustic target (DESIGN.md, section 10.11).
     full.forEach((w, i) => {
+      // Bi-amped: the woofer is on its own DSP output; the midrange's high-pass
+      // is in the DSP too, its network only does the low-pass.
+      if (biamp && i === 0) return;
+      const dspHp = biamp && i === 1 ? w.highPass : undefined;
       const re = w.driver?.sim?.re ?? w.driver?.driver.ts.re?.value;
       const le = w.driver?.sim?.le ?? w.driver?.driver.ts.le?.value;
       const zobel =
@@ -663,9 +717,11 @@ function system(input: SystemInput): SystemResult | undefined {
           : undefined;
       const way = designPassiveWay({
         freqs: freq,
-        driverDb: w.db,
+        driverDb: dspHp
+          ? w.db.map((v, k) => v + 20 * Math.log10(abs(filterAt('hp', dspHp, freq[k]!)) || 1e-12))
+          : w.db,
         load: complexZ(w.impedance, w.impedancePhase),
-        ...(w.highPass ? { highPass: w.highPass } : {}),
+        ...(w.highPass && !dspHp ? { highPass: w.highPass } : {}),
         ...(w.lowPass ? { lowPass: w.lowPass } : {}),
         targetLevel: ref + (choice.gains?.[i] ?? 0),
         targetShape: stepPart,
@@ -673,14 +729,16 @@ function system(input: SystemInput): SystemResult | undefined {
         ...(zFloor ? { minImpedance: zFloor } : {}),
         core: choice.coil ?? 'air',
         ...(zobel ? { zobel } : {}),
-        ...(i === 0 && choice.baffleStep !== false ? { baffleStep: true } : {}),
-        bandLow: f3,
+        // A DSP in front corrects the baffle step without losing sensitivity.
+        ...(i === 0 && (choice.baffleStep ?? !dspFront) ? { baffleStep: true } : {}),
+        bandLow: dspHp ? dspHp.freq / 2 : f3,
         goal,
       });
       full[i] = {
         ...w,
         gain: 0,
         delay: 0,
+        ...(dspHp ? { dsp: { highPass: dspHp } } : {}),
         network: way.ladder,
         networkError: way.error,
         networkCost: way.cost,
@@ -718,17 +776,21 @@ function system(input: SystemInput): SystemResult | undefined {
     // Cost goal: the price counts too, in the cheap value series.
     const stock = goal === 'cost' ? CHEAP_STOCK : STOCK;
     // The speaker as the amplifier sees it must stay above its floor.
-    const branches = full.map((w, i) => ladderResponse(w.network!, freq, loads[i]!).zin);
-    const lowestTotal = () => lowest(parallelImpedance(branches));
+    const branches = full.map((w, i) =>
+      w.network ? ladderResponse(w.network, freq, loads[i]!).zin : undefined,
+    );
+    const lowestTotal = () =>
+      lowest(parallelImpedance(branches.filter((b): b is Complex[] => !!b)));
     const total = () =>
       flatness() +
-      costWeight(goal) * full.reduce((s, w) => s + ladderCost(w.network!), 0) +
+      costWeight(goal) * full.reduce((s, w) => s + (w.network ? ladderCost(w.network) : 0), 0) +
       (zFloor ? 20 * Math.max(0, zFloor - lowestTotal()) ** 2 : 0);
     let score = total();
     for (let pass = 0; pass < 3; pass++) {
       let changed = false;
       full.forEach((w, k) => {
-        for (const e of w.network!.elements) {
+        if (!w.network) return;
+        for (const e of w.network.elements) {
           if (e.role === 'zobel') continue;
           for (const p of e.parts) {
             const list = stock[p.kind];
@@ -765,10 +827,10 @@ function system(input: SystemInput): SystemResult | undefined {
       if (!changed) break;
     }
     const zt = parallelImpedance(
-      full.map(
-        (w, i) =>
-          ladderResponse(w.network!, freq, complexZ(full[i]!.impedance, full[i]!.impedancePhase))
-            .zin,
+      full.flatMap((w) =>
+        w.network
+          ? [ladderResponse(w.network, freq, complexZ(w.impedance, w.impedancePhase)).zin]
+          : [],
       ),
     ).map((z) => abs(z));
     totalImpedance = zt;
@@ -825,6 +887,37 @@ function system(input: SystemInput): SystemResult | undefined {
     const flipped = full.map((w, k) => (k === i ? { ...w, inverted: true } : w));
     if (roughness(flipped) < roughness(full)) full[i] = flipped[i]!;
   }
+  // Passive with a DSP in front: EQ bands on the speaker input, fitted on the
+  // sum and applied to every way (DESIGN.md, section 10.18).
+  let inputEq: EqBand[] | undefined;
+  let inputH: Complex[] | undefined;
+  if (dspFront) {
+    const before = sumWays(freq, signals(full), distance);
+    const top = full.at(-1)!;
+    const trusted = top.source === 'model' ? (top.driver?.pistonLimit ?? 20000) : 20000;
+    const lo = Math.max(40, 1.5 * (input.mainF3 ?? 30));
+    const hi = Math.min(15000, trusted);
+    const fit = fitEq(
+      freq,
+      before.db,
+      expected,
+      freq.map((f) => (f >= lo && f <= hi ? 1 : 0)),
+      { bands: choice.dspEq!, maxBoost: choice.eqBoost ?? 6, fMin: lo, fMax: hi, flatAbove: hi },
+    );
+    if (fit.bands.length && fit.errorAfter < fit.errorBefore - 0.2) {
+      fit.bands.sort((a, b) => a.freq - b.freq);
+      const qs = fit.bands.map((b) => biquad(b));
+      const h = freq.map((f) => qs.reduce((acc, q) => mul(acc, biquadAt(q, f)), c(1)));
+      inputEq = fit.bands;
+      inputH = h;
+      full.forEach((w, i) => {
+        full[i] = {
+          ...w,
+          transfer: (w.transfer ?? freq.map(() => c(1))).map((t, k) => mul(t, h[k]!)),
+        };
+      });
+    }
+  }
   const sum = sumWays(freq, signals(full), distance);
 
   // Passive: how loose may each part be? The loosest stock tolerance for
@@ -841,8 +934,9 @@ function system(input: SystemInput): SystemResult | undefined {
       return m;
     };
     full.forEach((w, k) => {
+      if (!w.network) return;
       const base = w.transfer!;
-      for (const e of w.network!.elements) {
+      for (const e of w.network.elements) {
         for (const p of e.parts) {
           const v = p.value;
           let ok = TOLERANCES.at(-1)!;
@@ -850,7 +944,8 @@ function system(input: SystemInput): SystemResult | undefined {
             let worst = 0;
             for (const sgn of [1, -1]) {
               p.value = v * (1 + sgn * t);
-              w.transfer = ladderResponse(w.network!, freq, loads[k]!).h;
+              const h = ladderResponse(w.network!, freq, loads[k]!).h;
+              w.transfer = inputH ? h.map((x, j) => mul(x, inputH![j]!)) : h;
               worst = Math.max(worst, shift());
             }
             p.value = v;
@@ -895,6 +990,7 @@ function system(input: SystemInput): SystemResult | undefined {
     });
     w.filterDb = freq.map((f, k) => {
       let t = w.transfer ? w.transfer[k]! : c(1);
+      if (w.network && w.dsp?.highPass) t = mul(t, filterAt('hp', w.dsp.highPass, f));
       if (!w.network) {
         if (w.highPass) t = mul(t, filterAt('hp', w.highPass, f));
         if (w.lowPass) t = mul(t, filterAt('lp', w.lowPass, f));
@@ -902,7 +998,75 @@ function system(input: SystemInput): SystemResult | undefined {
       return 20 * Math.log10(abs(t) || 1e-12) + w.gain;
     });
   });
+  // The amplifier channels of one speaker and what feeds them.
+  const dspOf = (w: WayResult): NonNullable<ChannelPlan['dsp']> => ({
+    ...(w.highPass ? { highPass: w.highPass } : {}),
+    ...(w.lowPass ? { lowPass: w.lowPass } : {}),
+    eq: w.eq ?? [],
+    gain: w.gain,
+    delay: w.delay,
+    inverted: w.inverted,
+    db: w.filterDb!,
+  });
+  const flat = freq.map(() => 0);
+  const channels: ChannelPlan[] = [];
+  if (!passive) {
+    full.forEach((w, i) =>
+      channels.push({
+        label: WAY_LABELS[w.id],
+        ways: [i],
+        passive: false,
+        impedance: w.impedance,
+        dsp: dspOf(w),
+      }),
+    );
+  } else if (biamp) {
+    const woofer = full[0]!;
+    channels.push({
+      label: WAY_LABELS[woofer.id],
+      ways: [0],
+      passive: false,
+      impedance: woofer.impedance,
+      dsp: dspOf(woofer),
+    });
+    const hp = full[1]!.dsp?.highPass;
+    channels.push({
+      label: `${WAY_LABELS.mid} + ${WAY_LABELS.tweeter}`,
+      ways: [1, 2],
+      passive: true,
+      impedance: totalImpedance ?? flat,
+      dsp: {
+        ...(hp ? { highPass: hp } : {}),
+        eq: [],
+        gain: 0,
+        delay: 0,
+        inverted: false,
+        db: hp ? freq.map((f) => 20 * Math.log10(abs(filterAt('hp', hp, f)) || 1e-12)) : flat,
+      },
+    });
+  } else {
+    channels.push({
+      label: 'Speaker',
+      ways: full.map((_, i) => i),
+      passive: true,
+      impedance: totalImpedance ?? flat,
+      ...(dspFront
+        ? {
+            dsp: {
+              eq: inputEq ?? [],
+              gain: 0,
+              delay: 0,
+              inverted: false,
+              db: inputH ? inputH.map((x) => 20 * Math.log10(abs(x) || 1e-12)) : flat,
+            },
+          }
+        : {}),
+    });
+  }
   const out: SystemResult = {
+    layout: !passive ? 'active' : biamp ? 'biamp' : dspFront ? 'dsp-passive' : 'passive',
+    channels,
+    ...(inputEq ? { inputEq } : {}),
     ways: full,
     points,
     sum,

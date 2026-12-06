@@ -14,6 +14,7 @@ import {
   ELECTRONICS_VOLUME,
   amplifierPower,
   compareAmplifiers,
+  wiringOptions,
   compareKits,
   crossoverParts,
   speakerImpedance,
@@ -570,9 +571,80 @@ describe('amplifier power', () => {
 
   it('compares the filtering options of the same speaker', () => {
     const opts = compareAmplifiers(build('passive'));
-    expect(opts.map((o) => o.label)).toEqual(['Active (DSP)', 'Passive crossover']);
+    expect(opts.map((o) => o.label)).toEqual([
+      'Fully active (DSP)',
+      'Passive crossover',
+      'DSP in front of the passive crossover',
+    ]);
     expect(opts[0]!.channels).toBe(4);
     expect(opts[1]!.channels).toBe(2);
+    expect(opts[2]!.channels).toBe(2);
+  });
+});
+
+describe('amplification layouts', () => {
+  function build(crossover: Record<string, unknown>, mid?: string) {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    p.driver = byModel(mid ? 'RS180-8' : 'PC83-4');
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [
+      ...(mid ? [{ role: 'mid' as const, driver: byModel(mid) }] : []),
+      { role: 'tweeter' as const, driver: byModel('DC28F-8') },
+    ];
+    p.crossover = { mode: 'passive', points: [], ...crossover };
+    return p;
+  }
+  const rms = (p: ReturnType<typeof build>) => {
+    const s = computeProject(p).system!;
+    const d = s.sum.freq.flatMap((f, i) =>
+      f >= 150 && f <= 15000 ? [(s.sum.db[i]! - s.target[i]!) ** 2] : [],
+    );
+    return { s, rms: Math.sqrt(d.reduce((a, b) => a + b, 0) / d.length) };
+  };
+
+  it('puts a DSP in front of the passive crossover: one channel, EQ on the input, no lost sensitivity', () => {
+    const plain = rms(build({}));
+    const dsp = rms(build({ dspEq: 5 }));
+    expect(plain.s.layout).toBe('passive');
+    expect(dsp.s.layout).toBe('dsp-passive');
+    expect(dsp.s.channels).toHaveLength(1);
+    expect(dsp.s.channels[0]!.dsp?.eq.length).toBeGreaterThan(0);
+    expect(dsp.rms).toBeLessThan(plain.rms);
+    // The baffle step is the DSP's job: no cell on the woofer, a more sensitive speaker.
+    expect(dsp.s.ways[0]!.network!.elements.some((e) => e.role === 'baffle')).toBe(false);
+    expect(dsp.s.level).toBeGreaterThan(plain.s.level);
+  });
+
+  it('bi-amps a three-way: woofer on the DSP, midrange and tweeter passive', () => {
+    const { s } = rms(build({ biamp: true }, 'PC83-8'));
+    expect(s.layout).toBe('biamp');
+    expect(s.channels.map((c) => [c.ways, c.passive])).toEqual([
+      [[0], false],
+      [[1, 2], true],
+    ]);
+    expect(s.ways[0]!.network).toBeUndefined();
+    expect(s.ways[1]!.dsp?.highPass).toBeDefined();
+    // The midrange network only does the low-pass: no series capacitor first.
+    const first = s.ways[1]!.network!.elements.find((e) => e.role === 'filter')!;
+    expect(first.parts[0]!.kind).toBe('L');
+    const amp = amplifierPower(
+      build({ biamp: true }, 'PC83-8'),
+      computeProject(build({ biamp: true }, 'PC83-8')),
+    )!;
+    expect(amp.channels).toHaveLength(2);
+  });
+
+  it('judges the other layouts on the project', () => {
+    const p = build({});
+    const o = Object.fromEntries(wiringOptions(p, computeProject(p)).map((x) => [x.id, x]));
+    expect(o.direct!.verdict).toBe('not possible');
+    expect(o.biamp!.verdict).toBe('not applicable');
+    expect(o['mono-bass']!.verdict).toBe('not possible');
+    expect(o['dsp-passive']!.dspOutputs).toBe(2);
+    expect(o.active!.dspOutputs).toBe(4);
+    expect(o.passive!.current).toBe(true);
   });
 });
 

@@ -167,6 +167,16 @@ export interface CrossoverChoice {
   eqBands?: number;
   /** Active: largest boost of one output's EQ, dB. Default 6. */
   eqBoost?: number;
+  /**
+   * Passive: a DSP in front of the crossover (one output per speaker) with this
+   * many EQ bands on the speaker input. 0 or absent: no DSP.
+   */
+  dspEq?: number;
+  /**
+   * Passive, three ways: bi-amped. The woofer on its own DSP output and
+   * amplifier channel, the midrange and tweeter on a passive crossover.
+   */
+  biamp?: boolean;
   /** Passive: baffle step cell on the woofer. Default on. */
   baffleStep?: boolean;
 }

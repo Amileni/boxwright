@@ -16,3 +16,4 @@ export * from './impedance.ts';
 export * from './kits.ts';
 export * from './kit-compare.ts';
 export * from './amplifier.ts';
+export * from './layouts.ts';

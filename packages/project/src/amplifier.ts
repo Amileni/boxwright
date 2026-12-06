@@ -1,7 +1,7 @@
 import { meanOver } from '@boxwright/engine';
 import { computeProject, type ProjectResult } from './compute.ts';
-import { speakerImpedance } from './impedance.ts';
-import { WAY_LABELS } from './system.ts';
+import { nominalFromMinimum, speakerImpedance } from './impedance.ts';
+import type { AmpLayout } from './system.ts';
 import type { Project } from './types.ts';
 
 /**
@@ -46,7 +46,7 @@ export interface AmpChannel {
 }
 
 export interface AmpPower {
-  kind: 'active' | 'passive' | 'one-way';
+  kind: AmpLayout | 'one-way';
   /** Average level asked at the listening position, dB SPL. */
   spl: number;
   distance: number;
@@ -111,57 +111,54 @@ export function amplifierPower(project: Project, result: ProjectResult): AmpPowe
 
   let out: AmpPower;
   if (sys && sys.ways.length > 1) {
-    const passive = project.crossover?.mode === 'passive';
     const freq = sys.sum.freq;
     // The speaker's own level at 2.83 V: the expected curve's reference.
     const vIn = 2.83 * 10 ** ((at1m - sys.level) / 20);
-    if (passive) {
-      const z = speakerImpedance(project, result);
-      const nominal = z?.nominal ?? sys.ways[0]!.driver?.driver.electrical.zNominal?.value ?? 8;
-      const rms = sys.ways[0]!.driver?.driver.electrical.powerRms?.value;
-      out = {
-        kind: 'passive',
-        spl,
-        distance,
-        speakers,
-        headroom,
-        sensitivity: sys.level,
-        channels: [channel('Speaker', vIn, nominal, rms, sys.minImpedance?.value)],
-        notes,
-      };
-      // The woofer takes nearly all the power; the tweeter's pad protects it.
-    } else {
-      const channels = sys.ways.map((w) => {
-        // Loudest point of the output in its band: crossover, EQ and gain.
-        const lo = w.highPass ? w.highPass.freq : 1.5 * (result.selected?.f3 ?? 40);
-        const hi = w.lowPass ? w.lowPass.freq : 16000;
-        let top = -Infinity;
+    const whole = speakerImpedance(project, result);
+    const channels = sys.channels.map((ch) => {
+      const ws = ch.ways.map((i) => sys.ways[i]!);
+      // Band of the channel: from the lowest way's high-pass (or the box) to
+      // the highest way's low-pass.
+      const lo = Math.max(20, ws[0]!.highPass?.freq ?? 1.5 * (sel.f3 ?? 40));
+      const hi = Math.min(20000, ws.at(-1)!.lowPass?.freq ?? 16000);
+      // Loudest point of the DSP output in that band: filters, EQ and gain.
+      let top = 0;
+      if (ch.dsp) {
+        top = -Infinity;
         freq.forEach((f, k) => {
-          if (f >= lo && f <= hi) top = Math.max(top, w.filterDb?.[k] ?? w.gain);
+          if (f >= lo && f <= hi) top = Math.max(top, ch.dsp!.db[k]!);
         });
-        if (!Number.isFinite(top)) top = w.gain;
-        const zRated = w.driver?.driver.electrical.zNominal?.value ?? 8;
-        const zBand = w.impedance.filter((_, k) => freq[k]! >= lo && freq[k]! <= hi);
-        return channel(
-          WAY_LABELS[w.id],
-          vIn * 10 ** (top / 20),
-          zRated,
-          w.driver?.driver.electrical.powerRms?.value,
-          zBand.length ? Math.min(...zBand) : undefined,
-          top - w.gain,
-        );
-      });
-      out = {
-        kind: 'active',
-        spl,
-        distance,
-        speakers,
-        headroom,
-        sensitivity: sys.level,
-        channels,
-        notes,
-      };
-    }
+        if (!Number.isFinite(top)) top = ch.dsp.gain;
+      }
+      const zBand = ch.impedance.filter(
+        (z, k) => Number.isFinite(z) && freq[k]! >= lo && freq[k]! <= hi,
+      );
+      const zMin = zBand.length ? Math.min(...zBand) : undefined;
+      const single = ws.length === 1 ? ws[0]!.driver?.driver.electrical.zNominal?.value : undefined;
+      const rating =
+        single ??
+        (ws.length === sys.ways.length ? whole?.nominal : undefined) ??
+        (zMin ? nominalFromMinimum(zMin) : 8);
+      return channel(
+        ch.label,
+        vIn * 10 ** (top / 20),
+        rating,
+        // The lowest way takes most of the power of a shared channel.
+        ws[0]!.driver?.driver.electrical.powerRms?.value,
+        zMin,
+        ch.dsp ? top - ch.dsp.gain : undefined,
+      );
+    });
+    out = {
+      kind: sys.layout,
+      spl,
+      distance,
+      speakers,
+      headroom,
+      sensitivity: sys.level,
+      channels,
+      notes,
+    };
   } else {
     // One driver: its level in the flat part of its band, through the filters.
     const r = sel.response;
@@ -248,16 +245,28 @@ export function compareAmplifiers(
 ): AmpOption[] {
   const multi = (project.ways ?? []).length > 0;
   const speakers = project.build?.speakers ?? 2;
+  const base = { ...(project.crossover ?? { mode: 'active' as const, points: [] }) };
+  delete base.dspEq;
+  delete base.biamp;
   const variants: [string, Project][] = multi
     ? [
+        ['Fully active (DSP)', { ...project, crossover: { ...base, mode: 'active' } }],
+        ['Passive crossover', { ...project, crossover: { ...base, mode: 'passive' } }],
         [
-          'Active (DSP)',
-          { ...project, crossover: { ...(project.crossover ?? { points: [] }), mode: 'active' } },
+          'DSP in front of the passive crossover',
+          {
+            ...project,
+            crossover: { ...base, mode: 'passive', dspEq: project.crossover?.eqBands || 5 },
+          },
         ],
-        [
-          'Passive crossover',
-          { ...project, crossover: { ...(project.crossover ?? { points: [] }), mode: 'passive' } },
-        ],
+        ...((project.ways ?? []).length === 2
+          ? [
+              [
+                'Bi-amp (DSP woofer, passive midrange + tweeter)',
+                { ...project, crossover: { ...base, mode: 'passive', biamp: true } },
+              ] as [string, Project],
+            ]
+          : []),
       ]
     : (['none', 'digital', 'passive'] as const).map((mode) => [
         { none: 'No filter', digital: 'DSP filters', passive: 'Passive filter' }[mode],

@@ -43,6 +43,7 @@ From the repository root, after `npm install`:
 | `analyse_project` | Compute a project (inline or a file) and summarise it. |
 | `update_project` | Merge changes into a project, e.g. `{"crossover":{"goal":"cost"}}`. |
 | `import_curve` | Attach an FRD or ZMA file to a way. |
+| `wiring_options` | Every way to wire the speaker to its amplifiers, judged on the project (channels, DSP outputs, pros and cons). |
 | `list_crossover_boards` | Ready-made boards Boxwright can simulate. |
 | `compare_crossovers` | The calculated crossover against the boards, on the project's drivers. |
 | `save_project` | Write the project to a `.boxwright.json` file for the web app. |

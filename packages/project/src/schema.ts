@@ -128,6 +128,8 @@ export const projectSchema = z.object({
       baffleEq: z.boolean().optional(),
       eqBands: z.number().int().min(0).max(31).optional(),
       eqBoost: z.number().min(0).max(24).optional(),
+      dspEq: z.number().int().min(0).max(31).optional(),
+      biamp: z.boolean().optional(),
     })
     .optional(),
   filters: z

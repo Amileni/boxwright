@@ -1304,3 +1304,34 @@ details .params {
   text-align: left;
   padding-bottom: 4px;
 }
+
+.wiring-options th[scope='row'] {
+  font-weight: normal;
+  text-align: left;
+}
+
+.wiring-options summary {
+  cursor: pointer;
+}
+
+.verdict {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.verdict.ok {
+  color: var(--accent);
+}
+
+.verdict.warn {
+  color: var(--warning);
+}
+
+.verdict.bad {
+  color: var(--danger);
+}
+
+.verdict.muted {
+  opacity: 0.6;
+  font-weight: normal;
+}

@@ -15,7 +15,7 @@ import {
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
-import { ActiveWiring, DspChannelTable, outputOf } from './DspSetup.tsx';
+import { DspOutputs, Wiring, WiringOptions, outputOf } from './DspSetup.tsx';
 import { fmt, hz } from '../lib/format.ts';
 import { material } from '../lib/materials.ts';
 import { useApp } from '../lib/store.ts';
@@ -45,6 +45,27 @@ const eqLabel = (b: EqBand) =>
 
 /** DSP settings per way (active) or the parts list (passive), as text. */
 export function crossoverText(project: Project, sys: SystemResult): string {
+  const body = crossoverBody(project, sys);
+  if (sys.layout !== 'dsp-passive' && sys.layout !== 'biamp') return body;
+  // Passive with a DSP: its outputs too.
+  const lines = ['', 'DSP outputs (same settings for left and right)', ''];
+  const n = sys.channels.length;
+  sys.channels.forEach((c, i) => {
+    if (!c.dsp) return;
+    lines.push(
+      `${c.label}: output ${outputOf(i, 0, n)} (left) and ${outputOf(i, 1, n)} (right)${c.passive ? ', into the passive crossover' : ''}`,
+    );
+    if (c.dsp.highPass) lines.push(`  High-pass: ${filterText(c.dsp.highPass)}`);
+    if (c.dsp.lowPass) lines.push(`  Low-pass: ${filterText(c.dsp.lowPass)}`);
+    for (const b of c.dsp.eq) lines.push(`  EQ: ${eqLabel(b)}`);
+    lines.push(`  Gain: ${c.dsp.gain > 0 ? '+' : ''}${c.dsp.gain.toFixed(1)} dB`);
+    lines.push(`  Polarity: ${c.dsp.inverted ? 'inverted' : 'normal'}`);
+    lines.push(`  Delay: ${(c.dsp.delay * 1000).toFixed(3)} ms`, '');
+  });
+  return `${body}${lines.join('\n')}`;
+}
+
+function crossoverBody(project: Project, sys: SystemResult): string {
   if (sys.kit) {
     const pads = crossoverParts(sys);
     const lines = [
@@ -226,6 +247,52 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           />
         </div>
       )}
+      {passive && (
+        <div className="field-grid">
+          <SelectField<'one' | 'dsp' | 'biamp'>
+            label="Amplification"
+            node="filters"
+            value={choice.biamp && sys.ways.length === 3 ? 'biamp' : choice.dspEq ? 'dsp' : 'one'}
+            options={[
+              { value: 'one', label: 'One amplifier channel per speaker' },
+              { value: 'dsp', label: 'DSP in front (EQ), one channel per speaker' },
+              ...(sys.ways.length === 3
+                ? [
+                    {
+                      value: 'biamp' as const,
+                      label: 'Bi-amp: woofer on a DSP channel, passive midrange + tweeter',
+                    },
+                  ]
+                : []),
+            ]}
+            onChange={(v) =>
+              set((c) => {
+                delete c.dspEq;
+                delete c.biamp;
+                if (v === 'dsp') c.dspEq = c.eqBands || 5;
+                if (v === 'biamp') c.biamp = true;
+              })
+            }
+          />
+          {(choice.dspEq || (choice.biamp && sys.ways.length === 3)) && (
+            <SelectField<number>
+              label={choice.biamp ? 'EQ bands on the woofer output' : 'EQ bands in the DSP'}
+              node="filters"
+              value={choice.biamp ? (choice.eqBands ?? 5) : (choice.dspEq ?? 5)}
+              options={EQ_BAND_COUNTS.map((n) => ({
+                value: n,
+                label: `${n} parametric band${n > 1 ? 's' : ''}`,
+              }))}
+              onChange={(v) =>
+                set((c) => {
+                  if (c.biamp) c.eqBands = v;
+                  else c.dspEq = v;
+                })
+              }
+            />
+          )}
+        </div>
+      )}
       {passive && <BoardChoice result={result} />}
       {passive && !kit && (
         <Choice<'precision' | 'cost'>
@@ -262,7 +329,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           <SelectField
             label="Baffle step cell (woofer)"
             node="filters"
-            value={choice.baffleStep === false ? 'off' : 'on'}
+            value={(choice.baffleStep ?? !choice.dspEq) ? 'on' : 'off'}
             options={[
               { value: 'on', label: 'Allowed (coil ∥ resistor)' },
               { value: 'off', label: 'Off' },
@@ -404,7 +471,6 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
                 />
               )}
             </div>
-            {!passive && <DspChannelTable way={w} index={i} sys={sys} />}
             {w.network && !kit && (
               <p className="small muted">
                 {parts.filter((p) => p.way === i).length} parts, about{' '}
@@ -475,7 +541,9 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part. Two of each part for a pair of speakers."}
         </p>
       </section>
-      {!passive && <ActiveWiring sys={sys} speakers={project.build?.speakers ?? 2} />}
+      <DspOutputs sys={sys} />
+      <Wiring sys={sys} speakers={project.build?.speakers ?? 2} />
+      <WiringOptions result={result} />
     </>
   );
 }

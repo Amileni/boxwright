@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareKits, computeProject, kitById } from '@boxwright/project';
+import { compareKits, computeProject, kitById, wiringOptions } from '@boxwright/project';
 import { z } from 'zod';
 import {
   attachCurve,
@@ -235,6 +235,19 @@ server.registerTool(
   run((a) => {
     const project = attachCurve(getProject(a), a.file, a.way, a.kind);
     return { summary: summarise(project), project };
+  }),
+);
+
+server.registerTool(
+  'wiring_options',
+  {
+    description:
+      'Every way to wire the speaker to its amplifiers (fully active, passive, DSP in front of a passive crossover, bi-amp, series or parallel drivers, series crossover, mono bass, bridged amplifiers…): verdict for this project, DSP outputs and amplifier channels, pros and cons, and the crossover settings that select the ones Boxwright computes (apply them with update_project).',
+    inputSchema: projectArg,
+  },
+  run((a) => {
+    const project = getProject(a);
+    return wiringOptions(project, computeProject(project, densityOf));
   }),
 );
 
