@@ -13,3 +13,5 @@ export * from './filters.ts';
 export * from './system.ts';
 export * from './pairing.ts';
 export * from './impedance.ts';
+export * from './kits.ts';
+export * from './kit-compare.ts';

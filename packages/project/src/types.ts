@@ -155,6 +155,8 @@ export interface CrossoverChoice {
   distance?: number;
   /** Passive: coil core. Default air. */
   coil?: 'air' | 'iron';
+  /** Passive: a ready-made board (id from CROSSOVER_KITS) instead of a calculated network. */
+  kit?: string;
   /** Passive: closest fit, or fewer and cheaper parts for a little accuracy. Default precision. */
   goal?: 'precision' | 'cost';
   /** Passive: Zobel across the woofer. Default on. */

@@ -191,13 +191,17 @@ export async function reportPdf(
   if (sys && sys.ways.some((w) => w.network)) {
     y -= 8;
     line(`Passive crossover (${sys.ways.length} ways), parts for one speaker`, 13, bold);
+    if (sys.kit) line(`Ready-made board: ${sys.kit.brand} ${sys.kit.model} (${sys.kit.url})`, 10);
     const unit = { L: [1e3, 'mH'], C: [1e6, 'uF'], R: [1, 'ohm'] } as const;
     const parts = crossoverParts(sys);
     sys.ways.forEach((w, k) => {
       line(`${w.label}${w.inverted ? ' (inverted polarity)' : ''}`, 10, bold);
       for (const p of parts.filter((x) => x.way === k)) {
         const [f, u] = unit[p.part.kind];
-        line(`${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u}, ${p.spec}`, 9);
+        line(
+          `${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u} +/-${Math.round(p.tolerance * 100)} %, ${p.spec}`,
+          9,
+        );
       }
     });
     line(

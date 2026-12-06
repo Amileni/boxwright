@@ -24,7 +24,12 @@ export interface NetPart {
   value: number;
   /** Coils: core of this coil (default: the ladder's). */
   core?: CoilCore;
+  /** Tolerance the part needs, as a fraction (0.05 = ±5 %), once checked. */
+  tolerance?: number;
 }
+
+/** Tolerances parts are sold in, loosest first. */
+export const TOLERANCES = [0.1, 0.05, 0.02, 0.01];
 
 /** Fit as closely as stock parts allow, or trade a little accuracy for fewer, cheaper parts. */
 export type CrossoverGoal = 'precision' | 'cost';

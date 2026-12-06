@@ -12,6 +12,7 @@ import {
 } from '@boxwright/engine';
 import {
   ELECTRONICS_VOLUME,
+  compareKits,
   crossoverParts,
   speakerImpedance,
   targetImpedance,
@@ -467,6 +468,41 @@ describe('speaker impedance', () => {
     const eight = twoWay('PC83-4', 'DC28F-8', 8);
     expect(eight.r.system!.notes.some((n) => n.includes('cannot make a 8 Ω speaker'))).toBe(true);
     expect(speakerImpedance(eight.p, eight.r)!.nominal).toBe(4);
+  });
+});
+
+describe('part tolerances and ready-made boards', () => {
+  function build(kit?: string) {
+    const p = newProject('p');
+    p.context = { format: 'any', environment: 'indoor', roomSize: 'large', listening: 'quiet' };
+    p.driver = byModel('PC83-4');
+    p.load = { kind: 'vented', radiatorFace: 'rear' };
+    p.enclosure = { ...p.enclosure, materialId: 'mdf', thickness: 0.018 };
+    p.ways = [{ role: 'tweeter', driver: byModel('DC28F-8') }];
+    p.crossover = { mode: 'passive', points: [], ...(kit ? { kit } : {}) };
+    return p;
+  }
+
+  it('gives each part the loosest tolerance that keeps the sum within 0.5 dB', () => {
+    const parts = crossoverParts(computeProject(build()).system!);
+    expect(parts.length).toBeGreaterThan(0);
+    for (const p of parts) expect([0.1, 0.05, 0.02, 0.01]).toContain(p.tolerance);
+  });
+
+  it('simulates a ready-made board with its own points, bought whole', () => {
+    const s = computeProject(build('dayton-xo2w-3.5k')).system!;
+    expect(s.kit?.model).toBe('XO2W-3.5K');
+    expect(s.points[0]).toMatchObject({ freq: 3500, family: 'LR', order: 2 });
+    expect(crossoverParts(s)).toHaveLength(0);
+    expect(s.ways.every((w) => w.network)).toBe(true);
+  });
+
+  it('ranks the calculated crossover against the boards', () => {
+    const c = compareKits(build());
+    expect(c.length).toBeGreaterThan(2);
+    expect(c.every((x) => !x.kit || x.kit.ways === 2)).toBe(true);
+    for (let i = 1; i < c.length; i++) expect(c[i]!.rms).toBeGreaterThanOrEqual(c[i - 1]!.rms);
+    expect(c.find((x) => !x.kit)).toBeDefined();
   });
 });
 

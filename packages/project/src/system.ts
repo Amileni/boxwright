@@ -25,6 +25,7 @@ import {
   CHEAP_STOCK,
   costWeight,
   type CrossoverGoal,
+  TOLERANCES,
   STOCK,
   baffleCorrection,
   meanOver,
@@ -43,6 +44,7 @@ import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
+import { kitById, kitLadder, kitLoad, type CrossoverKit } from './kits.ts';
 import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
 
 /**
@@ -103,6 +105,8 @@ export interface SystemResult {
   sum: SystemResponse;
   distance: number;
   notes: string[];
+  /** A ready-made crossover board, when one is used. */
+  kit?: CrossoverKit;
   /** Expected sum: flat at the reference level, with the box roll-off, dB. */
   target: number[];
   /** Reference level, dB at 2.83 V / 1 m. */
@@ -441,17 +445,27 @@ function system(input: SystemInput): SystemResult | undefined {
   const goal: CrossoverGoal = choice.goal ?? 'precision';
   // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
   const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
-  const points: CrossoverFilter[] = defaults.map((d, i) => {
-    const c = choice.points[i] ?? {};
-    const family = c.family ?? d.family;
-    const order = c.order ?? d.order;
-    return {
-      freq: c.freq ?? d.freq,
-      family,
-      // Linkwitz-Riley only exists in even orders.
-      order: family === 'LR' && order % 2 ? order + 1 : order,
-    };
-  });
+  // A ready-made board sets its own points (DESIGN.md, section 10.15).
+  const kitAsked = passive ? kitById(choice.kit) : undefined;
+  const kit = kitAsked && kitAsked.ways === ways.length ? kitAsked : undefined;
+  if (kitAsked && !kit) {
+    notes.push(
+      `${kitAsked.brand} ${kitAsked.model} is a ${kitAsked.ways}-way board: it does not fit this speaker.`,
+    );
+  }
+  const points: CrossoverFilter[] = kit
+    ? kit.points.map((p) => ({ ...p }))
+    : defaults.map((d, i) => {
+        const c = choice.points[i] ?? {};
+        const family = c.family ?? d.family;
+        const order = c.order ?? d.order;
+        return {
+          freq: c.freq ?? d.freq,
+          family,
+          // Linkwitz-Riley only exists in even orders.
+          order: family === 'LR' && order % 2 ? order + 1 : order,
+        };
+      });
 
   // Midrange chamber: does it fit, and where is its first standing wave?
   const ch = input.chamber;
@@ -569,7 +583,41 @@ function system(input: SystemInput): SystemResult | undefined {
   }
 
   let totalImpedance: number[] | undefined;
-  if (passive) {
+  if (kit) {
+    // The board as it is: no fitting, no stock values to choose.
+    const ratings = [
+      kit.impedance.woofer,
+      ...(kit.ways === 3 ? [kit.impedance.mid ?? kit.impedance.woofer] : []),
+      kit.impedance.tweeter,
+    ];
+    full.forEach((w, i) => {
+      const load = kitLoad(ratings[i]!, w.driver?.driver.electrical.zNominal?.value);
+      const ladder = kitLadder(kit, i, load);
+      const r = ladderResponse(ladder, freq, complexZ(w.impedance, w.impedancePhase));
+      full[i] = {
+        ...w,
+        gain: 0,
+        delay: 0,
+        network: ladder,
+        transfer: r.h,
+        inputImpedance: r.zin.map((z) => abs(z)),
+      };
+      const rated = w.driver?.driver.electrical.zNominal?.value;
+      if (rated && rated !== load) {
+        notes.push(
+          `${WAY_LABELS[w.id]}: the board's section is for ${load} Ω, the driver is ${rated} Ω: its crossover point moves.`,
+        );
+      }
+    });
+    totalImpedance = parallelImpedance(
+      full.map(
+        (w) => ladderResponse(w.network!, freq, complexZ(w.impedance, w.impedancePhase)).zin,
+      ),
+    ).map((z) => abs(z));
+    notes.push(
+      `Ready-made board ${kit.brand} ${kit.model}: modelled as a textbook network for a resistive load (${kit.note}) and simulated with the real drivers. No level adjustment: a louder tweeter stays louder.`,
+    );
+  } else if (passive) {
     // Each way: a ladder fitted to its acoustic target (DESIGN.md, section 10.11).
     full.forEach((w, i) => {
       const re = w.driver?.sim?.re ?? w.driver?.driver.ts.re?.value;
@@ -710,6 +758,45 @@ function system(input: SystemInput): SystemResult | undefined {
   }
   const sum = sumWays(freq, signals(full), distance);
 
+  // Passive: how loose may each part be? The loosest stock tolerance for
+  // which neither extreme moves the sum by more than 0.5 dB (150 Hz – 15 kHz).
+  if (passive && !kit) {
+    const band = freq.map((f) => f >= 150 && f <= 15000);
+    const loads = full.map((w) => complexZ(w.impedance, w.impedancePhase));
+    const shift = () => {
+      const s = sumWays(freq, signals(full), distance);
+      let m = 0;
+      s.db.forEach((v, i) => {
+        if (band[i]) m = Math.max(m, Math.abs(v - sum.db[i]!));
+      });
+      return m;
+    };
+    full.forEach((w, k) => {
+      const base = w.transfer!;
+      for (const e of w.network!.elements) {
+        for (const p of e.parts) {
+          const v = p.value;
+          let ok = TOLERANCES.at(-1)!;
+          for (const t of TOLERANCES) {
+            let worst = 0;
+            for (const sgn of [1, -1]) {
+              p.value = v * (1 + sgn * t);
+              w.transfer = ladderResponse(w.network!, freq, loads[k]!).h;
+              worst = Math.max(worst, shift());
+            }
+            p.value = v;
+            w.transfer = base;
+            if (worst <= 0.5) {
+              ok = t;
+              break;
+            }
+          }
+          p.tolerance = ok;
+        }
+      }
+    });
+  }
+
   // A deep notch near a crossover point usually means a polarity or a delay to change.
   for (const p of points) {
     const near = sum.db.filter((_, i) => freq[i]! > p.freq / 1.5 && freq[i]! < p.freq * 1.5);
@@ -746,7 +833,16 @@ function system(input: SystemInput): SystemResult | undefined {
       return 20 * Math.log10(abs(t) || 1e-12) + w.gain;
     });
   });
-  const out: SystemResult = { ways: full, points, sum, distance, notes, target, level: ref };
+  const out: SystemResult = {
+    ways: full,
+    points,
+    sum,
+    distance,
+    notes,
+    target,
+    level: ref,
+    ...(kit ? { kit } : {}),
+  };
   if (totalImpedance) {
     // Lowest point in the audible band (20 Hz – 20 kHz).
     let at = freq.findIndex((f) => f >= 20);
@@ -775,10 +871,14 @@ export interface CrossoverPart {
   spec: string;
   /** Indicative price, €. */
   price: number;
+  /** Tolerance the part needs (0.05 = ±5 %). */
+  tolerance: number;
 }
 
 /** Parts list of a passive crossover, numbered from the woofer up (one speaker). */
 export function crossoverParts(sys: SystemResult): CrossoverPart[] {
+  // A ready-made board is bought whole.
+  if (sys.kit) return [];
   const count: Record<string, number> = { L: 0, C: 0, R: 0 };
   const out: CrossoverPart[] = [];
   sys.ways.forEach((w, k) => {
@@ -804,6 +904,7 @@ export function crossoverParts(sys: SystemResult): CrossoverPart[] {
           role: e.role,
           spec,
           price: partCost(p, core),
+          tolerance: p.tolerance ?? 0.05,
         });
       }
     }

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { FAMILY_LABELS, FAMILY_ORDERS, type EqBand, type FilterFamily } from '@boxwright/engine';
 import {
+  CROSSOVER_KITS,
+  compareKits,
+  type KitComparison,
   GRADE_LABELS,
   crossoverParts,
   pairScore,
@@ -13,6 +16,7 @@ import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
 import { fmt, hz } from '../lib/format.ts';
+import { material } from '../lib/materials.ts';
 import { useApp } from '../lib/store.ts';
 
 const FAMILIES = Object.keys(FAMILY_LABELS) as FilterFamily[];
@@ -23,6 +27,7 @@ const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
 const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
 
 const euros = (x: number) => `${Math.round(x)} €`;
+const tol = (t: number) => `±${Math.round(t * 100)} %`;
 
 const EQ_TYPES = {
   peak: 'peak',
@@ -36,13 +41,23 @@ const eqLabel = (b: EqBand) =>
 
 /** DSP settings per way (active) or the parts list (passive), as text. */
 export function crossoverText(project: Project, sys: SystemResult): string {
+  if (sys.kit) {
+    return `Boxwright - ${project.name} - passive crossover
+
+Ready-made board: ${sys.kit.brand} ${sys.kit.model}
+${sys.kit.url}
+${sys.kit.note}
+`;
+  }
   if (sys.ways.some((w) => w.network)) {
     const lines = [`Boxwright - ${project.name} - passive crossover, parts for ONE speaker`, ''];
     const parts = crossoverParts(sys);
     sys.ways.forEach((w, k) => {
       lines.push(`${w.label}${w.inverted ? ' (wire the driver with inverted polarity)' : ''}`);
       for (const p of parts.filter((x) => x.way === k)) {
-        lines.push(`  ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)}, ${p.spec}`);
+        lines.push(
+          `  ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)} ${tol(p.tolerance)}, ${p.spec}`,
+        );
       }
       lines.push('');
     });
@@ -53,7 +68,7 @@ export function crossoverText(project: Project, sys: SystemResult): string {
     lines.push('', `Shopping list for ${n} speaker${n > 1 ? 's' : ''}`);
     for (const g of groupParts(parts)) {
       lines.push(
-        `  ${g.refs.length * n} x ${fmt(g.value, PART_UNIT[g.kind], 3)}, ${g.spec} (${g.refs.join(', ')})`,
+        `  ${g.refs.length * n} x ${fmt(g.value, PART_UNIT[g.kind], 3)} ${tol(g.tolerance)}, ${g.spec} (${g.refs.join(', ')})`,
       );
     }
     return `${lines.join('\n')}\n`;
@@ -79,6 +94,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
   const update = useApp((s) => s.update);
   const sys = result.system;
   const choice: CrossoverChoice = project.crossover ?? { mode: 'active', points: [] };
+  const kit = sys?.kit;
   const set = (change: (c: CrossoverChoice) => void) =>
     update((p) => {
       p.crossover = structuredClone(p.crossover ?? { mode: 'active', points: [] });
@@ -174,7 +190,8 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           onChange={(v) => set((c) => void (c.baffleEq = v === 'on'))}
         />
       )}
-      {passive && (
+      {passive && <BoardChoice result={result} />}
+      {passive && !kit && (
         <Choice<'precision' | 'cost'>
           label="Optimise for"
           node="filters"
@@ -194,7 +211,7 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
           onChange={(v) => set((c) => void (c.goal = v))}
         />
       )}
-      {passive && (
+      {passive && !kit && (
         <div className="field-grid">
           <SelectField
             label="Coils"
@@ -366,7 +383,8 @@ export function CrossoverPanel({ result }: { result: ProjectResult }) {
             <CrossoverSchematic sys={sys} parts={parts} />
             <PartsList sys={sys} parts={parts} speakers={project.build?.speakers ?? 2} />
             <p className="small muted">
-              Prices are typical retail figures to compare designs, not quotes.
+              Tolerance: the loosest one for which neither extreme moves the sum by more than 0.5
+              dB. Prices are typical retail figures to compare designs, not quotes.
             </p>
           </>
         )}
@@ -422,6 +440,8 @@ interface PartGroup {
   spec: string;
   refs: string[];
   price: number;
+  /** The tightest tolerance among the grouped parts. */
+  tolerance: number;
 }
 
 /**
@@ -444,9 +464,11 @@ export function groupParts(parts: ReturnType<typeof crossoverParts>): PartGroup[
         spec,
         refs: [p.ref],
         price: p.price,
+        tolerance: p.tolerance,
       });
     } else {
       g.refs.push(p.ref);
+      g.tolerance = Math.min(g.tolerance, p.tolerance);
       if (p.part.kind === 'C' && p.spec.includes('(MKP)')) g.spec = p.spec;
     }
   }
@@ -494,6 +516,7 @@ function PartsList({
             <tr>
               <th scope="col">Ref</th>
               <th scope="col">Value</th>
+              <th scope="col">Tolerance</th>
               <th scope="col">Part</th>
               <th scope="col">Way</th>
               <th scope="col">Price</th>
@@ -504,6 +527,7 @@ function PartsList({
               <tr key={p.ref}>
                 <th scope="row">{p.ref}</th>
                 <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
+                <td>{tol(p.tolerance)}</td>
                 <td>{p.spec}</td>
                 <td>{sys.ways[p.way]!.label.split(':')[0]}</td>
                 <td>{euros(p.price)}</td>
@@ -512,7 +536,7 @@ function PartsList({
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row" colSpan={4}>
+              <th scope="row" colSpan={5}>
                 {parts.length} parts per speaker
               </th>
               <td>{euros(total)}</td>
@@ -525,6 +549,7 @@ function PartsList({
             <tr>
               <th scope="col">Qty</th>
               <th scope="col">Value</th>
+              <th scope="col">Tolerance</th>
               <th scope="col">Part</th>
               <th scope="col">Refs</th>
               <th scope="col">Price</th>
@@ -541,6 +566,7 @@ function PartsList({
                   </span>
                 </th>
                 <td>{fmt(g.value, PART_UNIT[g.kind], 2)}</td>
+                <td>{tol(g.tolerance)}</td>
                 <td>{g.spec}</td>
                 <td>{g.refs.join(', ')}</td>
                 <td>{euros(g.price * g.refs.length * speakers)}</td>
@@ -549,7 +575,7 @@ function PartsList({
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row" colSpan={4}>
+              <th scope="row" colSpan={5}>
                 {parts.length * speakers} parts for {speakers} speaker{speakers > 1 ? 's' : ''} (
                 {groupParts(parts).length} different)
               </th>
@@ -559,5 +585,97 @@ function PartsList({
         </table>
       )}
     </>
+  );
+}
+
+/**
+ * Calculated network or ready-made board, and the comparison of the boards
+ * with these drivers (DESIGN.md, section 10.15).
+ */
+function BoardChoice({ result }: { result: ProjectResult }) {
+  const project = useApp((s) => s.project);
+  const update = useApp((s) => s.update);
+  const [compared, setCompared] = useState<KitComparison[]>();
+  const ways = 1 + (project.ways ?? []).length;
+  const kits = CROSSOVER_KITS.filter((k) => k.ways === ways);
+  const current = project.crossover?.kit;
+  const kit = result.system?.kit;
+  const setKit = (id: string | undefined) =>
+    update((p) => {
+      p.crossover = structuredClone(p.crossover ?? { mode: 'passive', points: [] });
+      if (id) p.crossover.kit = id;
+      else delete p.crossover.kit;
+      // A board sets its own points.
+      p.crossover.points = [];
+    });
+  return (
+    <section className="card">
+      <SelectField<string>
+        label="Crossover board"
+        node="filters"
+        value={current ?? ''}
+        options={[
+          { value: '', label: 'Calculated by Boxwright for these drivers' },
+          ...kits.map((k) => ({
+            value: k.id,
+            label: `Ready-made: ${k.brand} ${k.model} (${k.points.map((p) => hz(p.freq)).join(' / ')})`,
+          })),
+        ]}
+        onChange={(v) => setKit(v || undefined)}
+      />
+      {kit && (
+        <p className="small">
+          <a href={kit.url} target="_blank" rel="noreferrer">
+            {kit.brand} {kit.model}
+          </a>
+          : {kit.note} Bought whole: no parts list.
+        </p>
+      )}
+      <button
+        type="button"
+        className="button"
+        onClick={() => setCompared(compareKits(project, (id) => material(id)?.density))}
+      >
+        Compare with ready-made boards
+      </button>
+      {compared && (
+        <table className="params">
+          <thead>
+            <tr>
+              <th scope="col">Crossover</th>
+              <th scope="col">From the expected curve</th>
+              <th scope="col">Lowest Ω</th>
+              <th scope="col" />
+            </tr>
+          </thead>
+          <tbody>
+            {compared.map((c) => (
+              <tr key={c.kit?.id ?? 'calculated'}>
+                <th scope="row">
+                  {c.kit ? `${c.kit.brand} ${c.kit.model}` : 'Calculated (Boxwright)'}
+                </th>
+                <td>
+                  ±{c.rms.toFixed(1)} dB (worst {c.worst.toFixed(1)} dB)
+                </td>
+                <td>{c.minImpedance?.toFixed(1) ?? '—'}</td>
+                <td>
+                  {(c.kit?.id ?? '') !== (current ?? '') && (
+                    <button type="button" className="link-button" onClick={() => setKit(c.kit?.id)}>
+                      Use
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {compared && (
+        <p className="small muted">
+          Boards are modelled as textbook networks for a resistive load at their rated impedance:
+          they cannot follow a driver&apos;s real impedance, its baffle step or a louder tweeter.
+        </p>
+      )}
+    </section>
   );
 }

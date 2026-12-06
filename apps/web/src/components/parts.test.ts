@@ -15,6 +15,7 @@ const part = (
   role: 'filter',
   spec,
   price: 1,
+  tolerance: 0.05,
 });
 
 describe('shopping list', () => {
