@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "boxwright": {
+      "command": "node",
+      "args": ["apps/mcp/src/server.ts"]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/mcp.tsbuildinfo",
+    "outDir": "../../node_modules/.cache/tsc/mcp",
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/drivers" },
+    { "path": "../../packages/engine" },
+    { "path": "../../packages/project" }
+  ]
+}

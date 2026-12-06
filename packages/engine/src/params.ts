@@ -24,8 +24,10 @@ export interface SimDriver {
 }
 
 export class MissingParametersError extends Error {
-  constructor(readonly missing: string[]) {
+  readonly missing: string[];
+  constructor(missing: string[]) {
     super(`Missing driver parameters: ${missing.join(', ')}`);
+    this.missing = missing;
   }
 }
 
