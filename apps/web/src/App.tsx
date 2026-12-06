@@ -2,6 +2,7 @@ import { Suspense, lazy, useMemo } from 'react';
 import { STEPS, computeProject, type StepId } from '@boxwright/project';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { InfluenceHint } from './components/influence.tsx';
+import { NotesMenu } from './components/NotesMenu.tsx';
 import { ProjectMenu } from './components/ProjectMenu.tsx';
 import { StepNav } from './components/StepNav.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
@@ -80,6 +81,7 @@ export function App() {
       <header className="app-header">
         <span className="brand">Boxwright</span>
         <ProjectMenu />
+        <NotesMenu project={project} result={result} />
         <ThemeToggle choice={theme.choice} onChange={theme.setChoice} />
       </header>
 

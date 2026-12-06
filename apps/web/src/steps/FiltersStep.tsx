@@ -1,4 +1,4 @@
-import { eqText, portPipeResonance, type EqBand } from '@boxwright/engine';
+import { eqText, type EqBand } from '@boxwright/engine';
 import {
   DEFAULT_FILTERS,
   speakerImpedance,
@@ -73,7 +73,6 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
               />
             </>
           }
-          notesExtra={<PortNote result={result} highPass={false} />}
         />
       </div>
     );
@@ -134,7 +133,6 @@ export function FiltersStep({ result }: { result: ProjectResult }) {
       {mode && <AmplifierCard result={result} />}
 
       {mode && <Electronics choice={choice!} set={set} result={result} />}
-      <PortNote result={result} highPass={!!f?.digital?.highPass} />
     </div>
   );
 }
@@ -257,11 +255,6 @@ function FilterOutput({ result, filters }: { result: ProjectResult; filters: Fil
       </dl>
       {filters.digital && <DigitalTable filters={filters} />}
       {filters.passive && <PassiveTable filters={filters} />}
-      {filters.notes.map((n, i) => (
-        <p key={i} className="notice small">
-          {n}
-        </p>
-      ))}
       {filters.digital && (
         <button
           type="button"
@@ -526,32 +519,6 @@ function Electronics({
   );
 }
 
-function PortNote({ result, highPass }: { result: ProjectResult; highPass: boolean }) {
-  const load = result.selected?.load;
-  if (load?.kind !== 'vented' && load?.kind !== 'passive-radiator') return null;
-  return (
-    <section className="card">
-      <h2>{load.kind === 'vented' ? 'Port output' : 'Radiator output'}</h2>
-      <p className="small">
-        The {load.kind === 'vented' ? 'port' : 'radiator'} is part of the simulated response: the
-        filters correct the sum of the cone and the {load.kind === 'vented' ? 'port' : 'radiator'}.
-        Below the tuning ({hz(result.selected?.response.fb)}) the cone is no longer held by the air
-        in the box:{' '}
-        {highPass
-          ? 'the DSP high-pass keeps it within Xmax.'
-          : 'avoid deep bass content at high level, or use a DSP with a high-pass.'}
-      </p>
-      {load.kind === 'vented' && (
-        <p className="small">
-          The port pipe resonance near {portPipeResonance(load.port).toFixed(0)} Hz is not in the
-          model and comes out of the port: damp it with wadding on the inner walls (not in front of
-          the inner mouth) rather than with EQ.
-        </p>
-      )}
-    </section>
-  );
-}
-
 /** The finished speaker's impedance against the target (DESIGN.md, section 10.14). */
 function ImpedanceNote({ result }: { result: ProjectResult }) {
   const project = useApp((s) => s.project);
@@ -574,13 +541,10 @@ function ImpedanceNote({ result }: { result: ProjectResult }) {
   }
   const z = speakerImpedance(project, result);
   if (!z) return null;
-  const low = target !== undefined && z.min < 0.8 * target - 0.05;
   return (
-    <p className={low ? 'notice notice-warn small' : 'small'}>
+    <p className="small">
       Speaker impedance: <strong>{z.nominal} Ω nominal</strong> (lowest {z.min.toFixed(1)} Ω near{' '}
       {hz(z.minFreq)}){target ? `, target ${target} Ω` : ''}.
-      {low &&
-        ` It falls below ${(0.8 * target!).toFixed(1)} Ω (80 % of ${target} Ω): check that the amplifier accepts it, or pick drivers of higher impedance.`}
     </p>
   );
 }

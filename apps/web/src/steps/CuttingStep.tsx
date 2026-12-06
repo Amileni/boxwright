@@ -166,11 +166,6 @@ export function CuttingStep({ result }: { result: ProjectResult }) {
             </>
           )}
         </dl>
-        {cut.warnings.map((w, i) => (
-          <p key={i} className="notice notice-warning small">
-            {w}
-          </p>
-        ))}
         <h3>Parts</h3>
         <table className="params">
           <tbody>

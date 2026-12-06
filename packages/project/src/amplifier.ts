@@ -1,4 +1,5 @@
 import { meanOver } from '@boxwright/engine';
+import { noteAdder, type DesignNote } from './notes.ts';
 import { computeProject, type ProjectResult } from './compute.ts';
 import { nominalFromMinimum, speakerImpedance } from './impedance.ts';
 import type { AmpLayout } from './system.ts';
@@ -56,7 +57,7 @@ export interface AmpPower {
   /** Speaker sensitivity as built, dB at 2.83 V / 1 m (input of the speaker or the DSP). */
   sensitivity: number;
   channels: AmpChannel[];
-  notes: string[];
+  notes: DesignNote[];
 }
 
 const RATINGS = [
@@ -80,7 +81,8 @@ export function amplifierPower(project: Project, result: ProjectResult): AmpPowe
   const room = project.context.environment === 'outdoor' ? 0 : 3;
   // Level asked of one speaker at 1 m, free field.
   const at1m = spl - (speakers >= 2 ? 3 : 0) - room + db(distance);
-  const notes: string[] = [];
+  const notes: DesignNote[] = [];
+  const say = noteAdder(notes);
 
   const channel = (
     label: string,
@@ -203,12 +205,12 @@ export function amplifierPower(project: Project, result: ProjectResult): AmpPowe
 
   for (const ch of out.channels) {
     if (ch.boost && ch.boost > 1) {
-      notes.push(
+      say.info(
         `${ch.label}: the DSP EQ lifts it by up to ${ch.boost.toFixed(1)} dB, which takes ${(10 ** (ch.boost / 10)).toFixed(1)} × the power it would need without it.`,
       );
     }
     if (ch.thermalLimit !== undefined && ch.thermalLimit < spl - 0.5) {
-      notes.push(
+      say.warning(
         `${ch.label}: its ${ch.driverRms} W rating allows about ${Math.round(ch.thermalLimit)} dB average at the listener, below the ${Math.round(spl)} dB asked. A bigger amplifier will not help: lower the target or choose a stronger driver.`,
       );
     }
@@ -217,7 +219,7 @@ export function amplifierPower(project: Project, result: ProjectResult): AmpPowe
       ch.limitedByDriver = true;
     }
     if (ch.minImpedance && ch.minImpedance < 0.7 * ch.impedance) {
-      notes.push(
+      say.warning(
         `${ch.label}: the load dips to ${ch.minImpedance.toFixed(1)} Ω; take an amplifier rated for it.`,
       );
     }

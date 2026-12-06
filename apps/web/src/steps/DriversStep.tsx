@@ -403,13 +403,6 @@ export function DriversStep({ result }: { result: ProjectResult }) {
               from the datasheet below.
             </p>
           )}
-          {state.issues
-            .filter((i) => !i.message.includes('is an estimate'))
-            .map((i, k) => (
-              <p key={k} className={`notice notice-${i.level}`}>
-                {i.message}
-              </p>
-            ))}
           {estimatedLabels(state.driver).length > 0 && (
             <p className="notice notice-info">
               Mounting dimensions ({estimatedLabels(state.driver).join(', ')}) are estimated from

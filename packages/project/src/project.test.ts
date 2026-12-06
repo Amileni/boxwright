@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseDriver, type Driver } from '@boxwright/drivers';
+import { portPipeResonance } from '@boxwright/engine';
 import {
   affectedOutputs,
   computeProject,
@@ -106,5 +107,9 @@ describe('project', () => {
     const r = computeProject(p);
     expect(r.selected?.load.vb).toBe(0.03);
     expect(r.selected?.load.kind === 'vented' && r.selected.load.port.diameter).toBe(0.05);
+    // The pipe resonance note follows the overridden port.
+    const load = r.selected!.load;
+    const pipe = load.kind === 'vented' ? Math.round(portPipeResonance(load.port)) : 0;
+    expect(r.selected!.notes.some((n) => n.message.includes(`near ${pipe} Hz`))).toBe(true);
   });
 });

@@ -256,11 +256,6 @@ export function EnclosureStep({ result }: { result: ProjectResult }) {
             )}
           </dl>
         </div>
-        {box.warnings.map((w, i) => (
-          <p key={i} className="notice notice-warning small">
-            {w}
-          </p>
-        ))}
         {estimated && (
           <p className="notice notice-info small">
             Some driver dimensions are estimated from its size. Confirm them in step 2 before

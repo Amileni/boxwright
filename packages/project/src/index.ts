@@ -1,4 +1,5 @@
 export * from './types.ts';
+export * from './notes.ts';
 export * from './targets.ts';
 export * from './graph.ts';
 export * from './compute.ts';

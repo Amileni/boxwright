@@ -17,6 +17,7 @@ import {
   type PassiveNetwork,
   type SimDriver,
 } from '@boxwright/engine';
+import { noteAdder, type DesignNote } from './notes.ts';
 import type { FilterChoice } from './types.ts';
 
 /** Volume of the electronics when they go inside the box, m³ (typical boards). */
@@ -73,7 +74,7 @@ export interface FilterResult {
   band: [number, number];
   digital?: DigitalFilters;
   passive?: PassiveFilters;
-  notes: string[];
+  notes: DesignNote[];
 }
 
 /** Share of the baffle step to compensate for each placement. */
@@ -157,9 +158,10 @@ function design(input: FilterInput): FilterResult | undefined {
     : Math.min(freqs.at(-1)! * 0.9, input.pistonLimit ?? Infinity);
   const naturalF3 = selected.f3;
   const order = selected.kind === 'sealed' ? 2 : 4;
-  const notes: string[] = [];
+  const notes: DesignNote[] = [];
+  const say = noteAdder(notes);
   if (!measured && fHi < 15000) {
-    notes.push(
+    say.info(
       `Above ${Math.round(fHi)} Hz the curve is the driver model, which cannot see cone breakup or a dome and usually underestimates the treble: the filters leave it alone. Import the driver's FRD (Drivers step) and they correct the whole band.`,
     );
   }
@@ -236,18 +238,18 @@ function design(input: FilterInput): FilterResult | undefined {
       const before = Math.max(...r.excursion.map((x) => x * scale));
       const after = Math.max(...r.excursion.map((x, i) => x * scale * ratio[i]!));
       if (after > sim.xmax && after > before * 1.05) {
-        notes.push(
+        say.warning(
           `At ${Math.round(input.power)} W the EQ drives the cone to ${(after * 1000).toFixed(1)} mm, past Xmax (${(sim.xmax * 1000).toFixed(1)} mm): ask for less bass extension or play lower.`,
         );
       }
     }
     if (preamp < -0.05) {
-      notes.push(
+      say.info(
         `Set the input gain (preamp) to ${preamp.toFixed(1)} dB so the boosts never clip the DSP.`,
       );
     }
     if (choice.targetF3 && naturalF3 && choice.targetF3 < naturalF3 * 0.98 && fit.bands.length) {
-      notes.push(
+      say.info(
         `Bass extended from ${Math.round(naturalF3)} Hz to about ${Math.round(choice.targetF3)} Hz by boosting: the cone moves more, check the excursion chart.`,
       );
     }
@@ -297,9 +299,9 @@ function design(input: FilterInput): FilterResult | undefined {
   // A network that barely helps is not worth building.
   const useBsc = bsc && bsc.error < before - 0.25 ? bsc : undefined;
   if (baffle && choice.baffleCompensation !== false && !useBsc) {
-    notes.push('The baffle step is already small here: no compensation network needed.');
+    say.info('The baffle step is already small here: no compensation network needed.');
   }
-  if (!baffle) notes.push('Size the box first: the baffle step depends on its front.');
+  if (!baffle) say.warning('Size the box first: the baffle step depends on its front.');
   const network: PassiveNetwork = {
     ...(useBsc ? { bsc: { l: useBsc.l, r: useBsc.r, core } } : {}),
     ...(zobel ? { zobel } : {}),
@@ -343,7 +345,7 @@ function design(input: FilterInput): FilterResult | undefined {
     p.db.reduce((s, v, i) => s + v * hiBand[i]!, 0) / (hiBand.reduce((a, b) => a + b, 0) || 1)
   );
   if (network.bsc) {
-    notes.push(
+    say.info(
       `The network lowers the treble by about ${loss.toFixed(1)} dB to match the bass: the speaker needs that much more amplifier power for the same level.`,
     );
   }

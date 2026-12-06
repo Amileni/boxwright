@@ -16,6 +16,7 @@ import {
   evaluate,
   pistonLimit,
   portLengthFor,
+  portPipeResonance,
   radiatorRms,
   recommend,
   sealedForVolume,
@@ -120,6 +121,18 @@ export function designFor(
         port.length = 0.005;
       }
       design.load = { ...design.load, port };
+      // The pipe resonance follows the port actually used.
+      design.notes = design.notes.map((n) =>
+        n.message.startsWith('Port pipe resonance')
+          ? {
+              ...n,
+              message: n.message.replace(
+                /near \d+ Hz/,
+                `near ${portPipeResonance(port).toFixed(0)} Hz`,
+              ),
+            }
+          : n,
+      );
     }
     return evaluate(sim, 'vented', design, targets);
   }

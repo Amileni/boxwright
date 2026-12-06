@@ -85,11 +85,6 @@ export function AmplifierCard({ result }: { result: ProjectResult }) {
           ))}
         </tbody>
       </table>
-      {amp.notes.map((n, i) => (
-        <p key={i} className="notice small">
-          {n}
-        </p>
-      ))}
       <p className="small muted">
         Average: what the target level takes continuously; peaks: what the amplifier must deliver
         without clipping. An amplifier between the average and about twice the driver rating is

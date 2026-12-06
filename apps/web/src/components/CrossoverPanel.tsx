@@ -153,13 +153,10 @@ const deviation = (sys: SystemResult) => {
 export function CrossoverPanel({
   result,
   amplifierExtra,
-  notesExtra,
 }: {
   result: ProjectResult;
   /** Shown in the Amplifier tab (impedance, electronics). */
   amplifierExtra?: React.ReactNode;
-  /** Shown with the notes (port output…). */
-  notesExtra?: React.ReactNode;
 }) {
   const project = useApp((s) => s.project);
   const update = useApp((s) => s.update);
@@ -213,7 +210,6 @@ export function CrossoverPanel({
   })();
   const ampText = amp ? amp.channels.map((c) => `${c.recommended} W`).join(' + ') : '—';
   const dspOutputs = sys.channels.filter((c) => c.dsp).length * speakers;
-  const notes = sys.notes;
 
   return (
     <>
@@ -319,23 +315,14 @@ export function CrossoverPanel({
       )}
       {tab === 'more' && <WiringOptions result={result} />}
 
-      {(notes.length > 0 || notesExtra) && (
-        <details className="card notes">
-          <summary>Notes{notes.length ? ` (${notes.length})` : ''}</summary>
-          {notes.map((note, i) => (
-            <p key={i} className="small">
-              {note}
-            </p>
-          ))}
-          {notesExtra}
-          <p className="small muted">
-            Summed at the listening point on the tweeter axis, with the path difference of each
-            driver. FRD phases are rebuilt as minimum phase; the acoustic centres (Drivers step) set
-            the timing between ways.
-            {passive &&
-              " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part."}
-          </p>
-        </details>
+      {tab === 'tune' && (
+        <p className="small muted">
+          Summed at the listening point on the tweeter axis, with the path difference of each
+          driver. FRD phases are rebuilt as minimum phase; the acoustic centres (Drivers step) set
+          the timing between ways.
+          {passive &&
+            " Each network is solved with its driver's impedance (ZMA if imported) and fitted to the acoustic slope, then every value is a stock part."}
+        </p>
       )}
     </>
   );

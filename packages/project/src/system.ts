@@ -40,6 +40,7 @@ import {
   type SystemResponse,
 } from '@boxwright/engine';
 import type { BaffleLayout, BoxResult, Chamber } from '@boxwright/geometry';
+import { noteAdder, type DesignNote } from './notes.ts';
 import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
@@ -136,7 +137,7 @@ export interface SystemResult {
   points: CrossoverFilter[];
   sum: SystemResponse;
   distance: number;
-  notes: string[];
+  notes: DesignNote[];
   /** A ready-made crossover board, when one is used. */
   kit?: CrossoverKit;
   /** Expected sum: flat at the reference level, with the box roll-off, dB. */
@@ -379,7 +380,8 @@ export function computeSystem(input: SystemInput): SystemResult | undefined {
 function system(input: SystemInput): SystemResult | undefined {
   const { project, freq, layout } = input;
   const extra = orderedWays(project);
-  const notes: string[] = [];
+  const notes: DesignNote[] = [];
+  const say = noteAdder(notes);
   const ways: BareWay[] = [];
 
   const main = wayResponse(
@@ -425,18 +427,18 @@ function system(input: SystemInput): SystemResult | undefined {
     const position = layout.fronts[topFirst.indexOf(way)] ?? layout.driver;
     const w = wayResponse(way.role, input, state, way, position, simSpl, simZ, simZPhase);
     if (!w) {
-      notes.push(`${WAY_LABELS[way.role]}: choose a driver with complete data or import its FRD.`);
+      say.error(`${WAY_LABELS[way.role]}: choose a driver with complete data or import its FRD.`);
       continue;
     }
     if (w.source === 'model') {
-      notes.push(
+      say.info(
         `${WAY_LABELS[way.role]}: no FRD imported, the curve is the piston model (no breakup, no dome resonance). Import the manufacturer's FRD for a real result.`,
       );
     }
     ways.push(w);
   }
   if (main.source === 'model' && ways.length > 1) {
-    notes.push(
+    say.info(
       "Woofer: no FRD imported, above the piston limit the curve ignores cone breakup. Import the manufacturer's FRD.",
     );
   }
@@ -448,17 +450,17 @@ function system(input: SystemInput): SystemResult | undefined {
     const d = way.driver;
     if (!d) continue;
     if (way.role === 'tweeter' && d.back === 'open') {
-      notes.push(
+      say.warning(
         `${d.brand} ${d.model} has an open back: give it its own small sealed chamber (see its datasheet), never the woofer's box${extra.some((w) => w.role === 'mid') ? ' or the midrange chamber' : ''}.`,
       );
     }
     if (way.role === 'tweeter' && d.back === undefined) {
-      notes.push(
+      say.info(
         `${d.brand} ${d.model}: closed back assumed (most dome tweeters); check its datasheet.`,
       );
     }
     if (way.role === 'mid' && d.back === 'closed') {
-      notes.push(`${d.brand} ${d.model} has a closed back: it needs no chamber in the box.`);
+      say.info(`${d.brand} ${d.model} has a closed back: it needs no chamber in the box.`);
     }
   }
   const passive = choice.mode === 'passive';
@@ -468,7 +470,7 @@ function system(input: SystemInput): SystemResult | undefined {
   const dspFront = passive && !biamp && (choice.dspEq ?? 0) > 0;
   const dspLifts = biamp || dspFront;
   if (passive && choice.biamp && !biamp) {
-    notes.push(
+    say.warning(
       ways.length !== 3
         ? 'Bi-amping splits a three-way speaker (woofer on the DSP, midrange and tweeter passive); with two ways it would be the fully active crossover.'
         : 'Bi-amping is not available with a ready-made board.',
@@ -482,7 +484,7 @@ function system(input: SystemInput): SystemResult | undefined {
   let zFloor = zTarget ? 0.8 * zTarget : undefined;
   if (passive && zTarget && wooferRating && zTarget > wooferRating) {
     zFloor = 0.8 * wooferRating;
-    notes.push(
+    say.warning(
       `A ${wooferRating} Ω woofer cannot make a ${zTarget} Ω speaker with a passive crossover (only a series resistor would, wasting power): the crossover keeps ${wooferRating} Ω. Pick ${zTarget} Ω drivers for a ${zTarget} Ω speaker.`,
     );
   }
@@ -493,7 +495,7 @@ function system(input: SystemInput): SystemResult | undefined {
   const kitAsked = passive ? kitById(choice.kit) : undefined;
   const kit = kitAsked && kitAsked.ways === ways.length ? kitAsked : undefined;
   if (kitAsked && !kit) {
-    notes.push(
+    say.error(
       `${kitAsked.brand} ${kitAsked.model} is a ${kitAsked.ways}-way board: it does not fit this speaker.`,
     );
   }
@@ -514,11 +516,11 @@ function system(input: SystemInput): SystemResult | undefined {
   // Midrange chamber: does it fit, and where is its first standing wave?
   const ch = input.chamber;
   if (ch) {
-    if (!ch.fits) notes.push(`Midrange chamber: ${ch.reason ?? 'it does not fit.'}`);
-    else if (ch.reason) notes.push(`Midrange chamber: ${ch.reason}`);
+    if (!ch.fits) say.error(`Midrange chamber: ${ch.reason ?? 'it does not fit.'}`);
+    else if (ch.reason) say.warning(`Midrange chamber: ${ch.reason}`);
     const lo = points[0]?.freq ?? 300;
     const hi = points[1]?.freq ?? 3000;
-    notes.push(
+    say.info(
       ch.resonance > lo / 1.5 && ch.resonance < hi * 1.5
         ? `Midrange chamber: its first standing wave (${Math.round(ch.resonance)} Hz) falls in the midrange band; fill it loosely with wool or polyester fibre, not packed.`
         : `Midrange chamber: line its walls with wool or felt (first standing wave ${Math.round(ch.resonance)} Hz, outside the midrange band).`,
@@ -673,7 +675,7 @@ function system(input: SystemInput): SystemResult | undefined {
         });
         ladder = pad.ladder;
         if (pad.padDb > 0) {
-          notes.push(
+          say.info(
             `${WAY_LABELS[w.id]}: ${pad.padDb.toFixed(1)} dB louder than the woofer: an L-pad of two stock resistors goes between the board output and the driver (parts list).`,
           );
         }
@@ -689,7 +691,7 @@ function system(input: SystemInput): SystemResult | undefined {
       };
       const rated = w.driver?.driver.electrical.zNominal?.value;
       if (rated && rated !== load) {
-        notes.push(
+        say.warning(
           `${WAY_LABELS[w.id]}: the board's section is for ${load} Ω, the driver is ${rated} Ω: its crossover point moves.`,
         );
       }
@@ -699,7 +701,7 @@ function system(input: SystemInput): SystemResult | undefined {
         (w) => ladderResponse(w.network!, freq, complexZ(w.impedance, w.impedancePhase)).zin,
       ),
     ).map((z) => abs(z));
-    notes.push(
+    say.info(
       `Ready-made board ${kit.brand} ${kit.model}: modelled as a textbook network for a resistive load (${kit.note}) and simulated with the real drivers.`,
     );
   } else if (passive) {
@@ -746,7 +748,7 @@ function system(input: SystemInput): SystemResult | undefined {
         inputImpedance: way.zin.map((z) => abs(z)),
       };
       if (w.impedanceSource === 'model' && !w.impedance.every(Number.isFinite)) {
-        notes.push(`${WAY_LABELS[w.id]}: no impedance, import its ZMA.`);
+        say.warning(`${WAY_LABELS[w.id]}: no impedance, import its ZMA.`);
       }
     });
     // Then the whole speaker: polarity first, then each part may move to a
@@ -966,7 +968,7 @@ function system(input: SystemInput): SystemResult | undefined {
     const near = sum.db.filter((_, i) => freq[i]! > p.freq / 1.5 && freq[i]! < p.freq * 1.5);
     const around = meanOver(freq, sum.db, p.freq / 3, p.freq * 3);
     if (Math.min(...near) < around - 6) {
-      notes.push(
+      say.warning(
         `Dip near the ${Math.round(p.freq)} Hz crossover: try another polarity, a delay on one way, or another crossover frequency.`,
       );
     }
@@ -1086,7 +1088,7 @@ function system(input: SystemInput): SystemResult | undefined {
     out.minImpedance = { value: totalImpedance[at]!, freq: freq[at]! };
     const floor = zFloor ?? 3.2;
     if (out.minImpedance.value < floor - 0.05) {
-      notes.push(
+      say.warning(
         `The speaker falls to ${out.minImpedance.value.toFixed(1)} Ω near ${Math.round(out.minImpedance.freq)} Hz, below ${floor.toFixed(1)} Ω (80 % of ${zTarget ?? 4} Ω): a driver of higher impedance, a higher crossover point or a smaller tweeter pad would help.`,
       );
     }

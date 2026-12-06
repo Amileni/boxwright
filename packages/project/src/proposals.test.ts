@@ -486,7 +486,9 @@ describe('speaker impedance', () => {
     const four = twoWay('RS150-8', 'SB26STAC-C000-4', 4);
     expect(speakerImpedance(four.p, four.r)!.min).toBeGreaterThan(3.15);
     const eight = twoWay('PC83-4', 'DC28F-8', 8);
-    expect(eight.r.system!.notes.some((n) => n.includes('cannot make a 8 Ω speaker'))).toBe(true);
+    expect(eight.r.system!.notes.some((n) => n.message.includes('cannot make a 8 Ω speaker'))).toBe(
+      true,
+    );
     expect(speakerImpedance(eight.p, eight.r)!.nominal).toBe(4);
   });
 });
@@ -679,13 +681,13 @@ describe('one-way filters', () => {
     const f = oneWay('digital', true);
     expect(f.band[1]).toBeGreaterThan(10000);
     expect(f.errorAfter).toBeLessThan(f.errorBefore);
-    expect(f.notes.some((n) => n.includes('driver model'))).toBe(false);
+    expect(f.notes.some((n) => n.message.includes('driver model'))).toBe(false);
   });
 
   it('stops at the piston limit on the model alone, and says why', () => {
     const f = oneWay('digital', false);
     expect(f.band[1]).toBeLessThan(5000);
-    expect(f.notes.some((n) => n.includes('driver model'))).toBe(true);
+    expect(f.notes.some((n) => n.message.includes('driver model'))).toBe(true);
   });
 });
 
