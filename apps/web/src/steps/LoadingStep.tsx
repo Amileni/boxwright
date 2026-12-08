@@ -12,8 +12,10 @@ import {
   optimisePort,
   portRouteText,
   radiatorFromDriver,
+  STUFFING,
   type LoadChoice,
   type ProjectResult,
+  type Stuffing,
 } from '@boxwright/project';
 import { material } from '../lib/materials.ts';
 import { PUBLISHED } from '../lib/library.ts';
@@ -181,6 +183,21 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
                 />
               </>
             )}
+            <SelectField<Stuffing>
+              label="Stuffing (wool, polyester)"
+              node="load"
+              value={project.load.stuffing ?? 'none'}
+              options={[
+                { value: 'none', label: 'None' },
+                ...(Object.keys(STUFFING) as (keyof typeof STUFFING)[]).map((k) => ({
+                  value: k,
+                  label: STUFFING[k].label,
+                })),
+              ]}
+              onChange={(v) =>
+                update((p) => (v === 'none' ? delete p.load.stuffing : (p.load.stuffing = v)))
+              }
+            />
             {chosen === 'passive-radiator' && (
               <SelectField
                 label="Number of radiators"
@@ -217,6 +234,7 @@ export function LoadingStep({ result }: { result: ProjectResult }) {
                     kind: chosen,
                     radiatorFace: p.load.radiatorFace,
                     ...(p.load.portStyle ? { portStyle: p.load.portStyle } : {}),
+                    ...(p.load.stuffing ? { stuffing: p.load.stuffing } : {}),
                   }),
               )
             }

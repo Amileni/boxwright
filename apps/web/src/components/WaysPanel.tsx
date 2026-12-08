@@ -314,6 +314,20 @@ function MeasurementsRow({
       </div>
       <div className="field-grid">
         {meas.frd && (
+          <SelectField<'half-space' | 'in-box'>
+            label="FRD measured"
+            node="driver"
+            value={meas.frdBaffle ?? 'half-space'}
+            options={[
+              { value: 'half-space', label: 'On a large baffle (manufacturer)' },
+              { value: 'in-box', label: 'In this box (baffle step included)' },
+            ]}
+            onChange={(v) =>
+              onChange((m) => (v === 'half-space' ? delete m.frdBaffle : (m.frdBaffle = v)))
+            }
+          />
+        )}
+        {meas.frd && (
           <NumberField
             label="Splice (model below)"
             node="driver"

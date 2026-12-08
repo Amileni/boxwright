@@ -16,43 +16,79 @@
       "type": "retailer",
       "label": "Madisound (mounting dimensions)",
       "url": "https://www.madisoundspeakerstore.com/scanspeak-woofers-6-7/scanspeak-revelator-18w/8531g-00-7-mid-woofer-8-ohm/"
+    },
+    "datasheet": {
+      "type": "manufacturer",
+      "label": "Scan-Speak datasheet",
+      "url": "https://www.scan-speak.dk/datasheet/pdf/18w-8531g00.pdf",
+      "retrievedAt": "2026-12-08"
     }
   },
   "ts": {
     "fs": {
       "value": 28,
       "unit": "Hz",
-      "source": "maker",
+      "source": "datasheet",
       "status": "published"
     },
     "re": {
       "value": 5.8,
       "unit": "ohm",
-      "source": "maker",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00035,
+      "unit": "H",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "qms": {
+      "value": 5.1,
+      "unit": "",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.39,
+      "unit": "",
+      "source": "datasheet",
       "status": "published"
     },
     "qts": {
       "value": 0.36,
       "unit": "",
-      "source": "maker",
+      "source": "datasheet",
       "status": "published"
     },
     "vas": {
       "value": 0.0582,
       "unit": "m^3",
-      "source": "maker",
+      "source": "datasheet",
       "status": "published"
     },
     "sd": {
-      "value": 0.015,
+      "value": 0.0157,
       "unit": "m^2",
-      "source": "maker",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.0065,
+      "unit": "m",
+      "source": "datasheet",
       "status": "published"
     },
     "bl": {
       "value": 6.8,
       "unit": "T*m",
-      "source": "maker",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0175,
+      "unit": "kg",
+      "source": "datasheet",
       "status": "published"
     }
   },
@@ -60,13 +96,19 @@
     "zNominal": {
       "value": 8,
       "unit": "ohm",
-      "source": "maker",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 60,
+      "unit": "W",
+      "source": "datasheet",
       "status": "published"
     },
     "sensitivity": {
       "value": 87,
-      "unit": "dB SPL",
-      "source": "maker",
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "datasheet",
       "status": "published"
     }
   },
@@ -94,7 +136,13 @@
       "unit": "m",
       "source": "madisound",
       "status": "published"
+    },
+    "displacementVolume": {
+      "value": 0.00047,
+      "unit": "m^3",
+      "source": "datasheet",
+      "status": "published"
     }
   },
-  "notes": "T/S from the Scan-Speak family listing (Qt used as Qts; Qes, Qms, Mms derived). No Xmax: excursion limits are not checked. Mounting dimensions from Madisound."
+  "notes": "T/S from the Scan-Speak datasheet. Its Cms (1.85 mm/N) is left out: with Sd 157 cm² it disagrees with the published Vas by 11 %, Vas is kept. Mounting dimensions from Madisound. Reference build: Zaph|Audio ZRT (zaphaudio.com/ZRT.html)."
 }

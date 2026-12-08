@@ -10,6 +10,7 @@ import {
   portPipeResonance,
   simulate,
   cutoff,
+  apparentVolume,
   toSimDriver,
   ventedTuning,
 } from './index.ts';
@@ -39,20 +40,41 @@ describe('flared ports', () => {
     expect(flaredRadius(0.02, 0.01, 0.1, 0.2)).toBe(0.02);
   });
 
-  it('solves the length for the tuning, longer than a straight port of the same bore', () => {
-    const vb = 0.012;
-    const fb = 45;
-    const base = { diameter: 0.05, count: 1, endCorrection: 1.46 };
-    const straight = portLengthFor(vb, fb, base);
-    const flared = portLengthFor(vb, fb, { ...base, flare: 0.015 });
-    expect(flared).toBeGreaterThan(straight);
-    expect(ventedTuning(vb, { ...base, flare: 0.015, length: flared })).toBeCloseTo(fb, 3);
+  it('tunes like the straight bore: the MD38T port (Madisound, Zaph|Audio ZRT)', () => {
+    // 2" flared port, 38 L net, 12.1 cm for 30 Hz; heavy fill (+15 % apparent volume).
+    const port = { diameter: 0.0508, count: 1, endCorrection: 1.46, flare: 0.029 };
+    const length = portLengthFor(0.038 * 1.15, 30, port);
+    expect(length).toBeGreaterThan(0.11);
+    expect(length).toBeLessThan(0.13);
+    expect(ventedTuning(0.038 * 1.15, { ...port, length })).toBeCloseTo(30, 3);
   });
 
   it('gives the pipe resonance of the port', () => {
     const f = portPipeResonance({ diameter: 0.05, length: 0.3, count: 1, endCorrection: 1.46 });
     expect(f).toBeGreaterThan(450);
     expect(f).toBeLessThan(600);
+  });
+});
+
+describe('fibre fill', () => {
+  const d = driver();
+  const port = { diameter: 0.05, count: 1, endCorrection: 1.46, length: 0.15 };
+  const fill = { volumeGain: 1.15, qa: 10 };
+
+  it('makes the box act larger', () => {
+    expect(apparentVolume({ vb: 0.02, fill })).toBeCloseTo(0.023, 9);
+    const bare = simulate(d, { kind: 'vented', vb: 0.02, port });
+    const filled = simulate(d, { kind: 'vented', vb: 0.02, port, fill });
+    expect(filled.fb!).toBeLessThan(bare.fb!);
+    expect(filled.fb!).toBeCloseTo(bare.fb! / Math.sqrt(1.15), 6);
+  });
+
+  it('damps the impedance peaks of the box', () => {
+    const peak = (r: { freq: number[]; impedance: number[] }) =>
+      Math.max(...r.impedance.filter((_, i) => r.freq[i]! < 200));
+    const bare = simulate(d, { kind: 'sealed', vb: 0.01 });
+    const filled = simulate(d, { kind: 'sealed', vb: 0.01, fill: { volumeGain: 1, qa: 10 } });
+    expect(peak(filled)).toBeLessThan(peak(bare));
   });
 });
 

@@ -9,7 +9,7 @@ import {
 } from './acoustics.ts';
 import { abs, add, arg, c, div, inv, mul, scale, type Complex } from './complex.ts';
 import { DEFAULT_FREQUENCIES } from './frequencies.ts';
-import type { Load } from './load.ts';
+import { apparentVolume, type Load } from './load.ts';
 import { coilImpedance, type SimDriver } from './params.ts';
 
 export interface SimulationOptions {
@@ -50,8 +50,10 @@ const HALF_SPACE = 2 * Math.PI;
  *
  *   Electrical:  V = Ze·i + Bl·u,           Ze = Re + jωLe
  *   Mechanical:  Bl·i = Zm·u − Sd·p,         Zm = Rms + jωMms + 1/(jωCms)
- *   Box node:    p·Y = −Sd·u,                Y = jωCab + 1/Ral + 1/Zvent
+ *   Box node:    p·Y = −Sd·u,                Y = 1/(Rab + 1/jωCab) + 1/Ral + 1/Zvent
  *
+ * With fibre fill, Cab is taken on the apparent volume and Rab (absorption, from
+ * Qa) is in series with it; without, Rab = 0.
  * u is the cone velocity (positive outwards), p the box pressure. Zvent is the
  * port (jωMap) or the radiator branch (Rap + jωMap + 1/(jωCap)). The radiated
  * volume velocity is the cone plus everything leaving the box (port, radiator,
@@ -62,24 +64,26 @@ export function simulate(d: SimDriver, load: Load, options: SimulationOptions = 
   const voltage = options.voltage ?? 2.83;
   const r = options.distance ?? 1;
 
-  const cab = boxCompliance(load.vb);
+  const vb = apparentVolume(load);
+  const cab = boxCompliance(vb);
   let fb: number | undefined;
   let map = 0;
   let cap = 0;
   let rap = 0;
   if (load.kind === 'vented') {
     map = portMass(load.port);
-    fb = ventedTuning(load.vb, load.port);
+    fb = ventedTuning(vb, load.port);
   } else if (load.kind === 'passive-radiator') {
     ({ map, cap, rap } = radiatorAcoustics(load.radiator));
-    fb = radiatorTuning(load.vb, load.radiator);
+    fb = radiatorTuning(vb, load.radiator);
   }
   // Leakage resistance from Ql at the reference frequency (Fb, or Fc for sealed boxes).
   let ral = Infinity;
   if (load.ql !== undefined && Number.isFinite(load.ql)) {
-    const fref = fb ?? d.fs * Math.sqrt(1 + d.vas / load.vb);
-    ral = load.ql / (2 * Math.PI * fref * cab);
+    ral = load.ql / (2 * Math.PI * fref(d, vb, fb) * cab);
   }
+  // Absorption of the fill, from Qa at the same reference frequency.
+  const rab = load.fill ? 1 / (load.fill.qa * 2 * Math.PI * fref(d, vb, fb) * cab) : 0;
 
   const out: Response = {
     freq: freqs,
@@ -102,7 +106,7 @@ export function simulate(d: SimDriver, load: Load, options: SimulationOptions = 
     const ze = c(d.re + lr, lx);
     const zm = c(d.rms, w * d.mms - 1 / (w * d.cms));
 
-    let y = c(0, w * cab);
+    let y = rab > 0 ? inv(c(rab, -1 / (w * cab))) : c(0, w * cab);
     if (Number.isFinite(ral)) y = add(y, c(1 / ral));
     let zvent: Complex | undefined;
     if (load.kind === 'vented') zvent = c(0, w * map);
@@ -143,6 +147,10 @@ export function simulate(d: SimDriver, load: Load, options: SimulationOptions = 
   out.groupDelay = groupDelay(freqs, pressures);
   return out;
 }
+
+/** Reference frequency of the box losses: Fb, or Fc for a sealed box, Hz. */
+const fref = (d: SimDriver, vb: number, fb: number | undefined): number =>
+  fb ?? d.fs * Math.sqrt(1 + d.vas / vb);
 
 /** −dφ/dω from the unwrapped phase, central differences. */
 function groupDelay(freqs: number[], p: Complex[]): number[] {

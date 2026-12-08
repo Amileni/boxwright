@@ -43,6 +43,9 @@ export interface RealRadiator {
   id?: string;
 }
 
+/** How much wool or polyester fibre is in the box. */
+export type Stuffing = 'none' | 'light' | 'medium' | 'heavy';
+
 export interface LoadChoice {
   /** Chosen loading. Undefined until the user picks one (or accepts the recommendation). */
   kind?: LoadKind;
@@ -60,6 +63,8 @@ export interface LoadChoice {
   portFlare?: number;
   /** Printed ports: wall thickness, m. */
   portWall?: number;
+  /** Fibre fill in the box. Default none. */
+  stuffing?: Stuffing;
   radiatorCount?: number;
   radiatorFace: RadiatorFace;
   /** Real radiator; omit to use a computed one. */
@@ -121,6 +126,12 @@ export interface WayMeasurements {
   splice?: number;
   /** Depth of the acoustic centre behind the baffle, m. */
   acousticOffset?: number;
+  /**
+   * How the FRD was measured: on an infinite baffle or in half-space (the
+   * manufacturer's usual curve, default), or in this box (baffle step and edge
+   * diffraction already in it, so none is added).
+   */
+  frdBaffle?: 'half-space' | 'in-box';
 }
 
 export type WayRole = 'mid' | 'tweeter';

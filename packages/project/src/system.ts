@@ -46,7 +46,14 @@ import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
 import { kitById, kitLadder, kitLoad, kitPad, type CrossoverKit } from './kits.ts';
-import type { CrossoverChoice, Project, WayChoice, WayMeasurements, WayRole } from './types.ts';
+import type {
+  CrossoverChoice,
+  ImportedCurve,
+  Project,
+  WayChoice,
+  WayMeasurements,
+  WayRole,
+} from './types.ts';
 
 /**
  * Multi-way system (DESIGN.md, section 10.9): each way's response (box
@@ -268,6 +275,23 @@ export interface SystemInput {
   edgeRadius: number;
 }
 
+/** An imported FRD as a half-space response, on its own frequencies. */
+function halfSpaceFrd(
+  frd: ImportedCurve,
+  measured: WayMeasurements['frdBaffle'],
+  freq: number[],
+  baffle: number[],
+): { freq: number[]; db: number[] } {
+  if (measured !== 'in-box') return { freq: frd.freq, db: frd.magnitude };
+  // On the computation grid, within the FRD's range, so the baffle ripple is exact.
+  const lo = frd.freq[0]!;
+  const hi = frd.freq.at(-1)!;
+  const idx = freq.flatMap((f, i) => (f >= lo && f <= hi ? [i] : []));
+  const on = idx.map((i) => freq[i]!);
+  const db = resample(frd.freq, frd.magnitude, on);
+  return { freq: on, db: db.map((v, k) => v - baffle[idx[k]!]!) };
+}
+
 /** Response of one way on its baffle position. */
 function wayResponse(
   id: WayId,
@@ -290,13 +314,15 @@ function wayResponse(
   let half: number[];
   let source: WayResult['source'];
   let splice: number | undefined;
-  if (meas.frd && simSpl) {
-    const f0 = meas.frd.freq[0]!;
+  // An FRD measured in this box already holds the baffle: take it back to half-space.
+  const frd = meas.frd && halfSpaceFrd(meas.frd, meas.frdBaffle, freq, baffle);
+  if (frd && simSpl) {
+    const f0 = frd.freq[0]!;
     splice = meas.splice ?? (id === 'main' ? 300 : id === 'mid' ? 200 : Math.max(300, f0 * 1.3));
-    half = spliceResponse(freq, simSpl, { freq: meas.frd.freq, db: meas.frd.magnitude }, splice).db;
+    half = spliceResponse(freq, simSpl, frd, splice).db;
     source = 'model+frd';
-  } else if (meas.frd) {
-    half = resample(meas.frd.freq, meas.frd.magnitude, freq);
+  } else if (frd) {
+    half = resample(frd.freq, frd.db, freq);
     source = 'frd';
   } else if (simSpl) {
     half = simSpl;

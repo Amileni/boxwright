@@ -1,11 +1,24 @@
 /** Enclosure loading definitions. All values SI. */
 
+/**
+ * Fibre fill (wool, polyester) in the box. Heat exchange with the fibres makes the
+ * compression partly isothermal, so the air acts as a larger volume, and the
+ * fibres absorb energy at the box resonance (Thiele-Small Qa).
+ */
+export interface Fill {
+  /** Apparent volume over the net volume, ≥ 1. */
+  volumeGain: number;
+  /** Absorption losses, Q at the box resonance. Lower = more damping. */
+  qa: number;
+}
+
 export interface SealedLoad {
   kind: 'sealed';
   /** Net internal volume, m³. */
   vb: number;
   /** Leakage losses, Q at Fc. Omit for an airtight box. */
   ql?: number;
+  fill?: Fill;
 }
 
 export interface Port {
@@ -26,6 +39,7 @@ export interface VentedLoad {
   port: Port;
   /** Leakage losses, Q at Fb. Typical 7. */
   ql?: number;
+  fill?: Fill;
 }
 
 export interface PassiveRadiator {
@@ -47,7 +61,12 @@ export interface PassiveRadiatorLoad {
   vb: number;
   radiator: PassiveRadiator;
   ql?: number;
+  fill?: Fill;
 }
+
+/** Volume the air of the box acts as: the net volume times the fill's gain, m³. */
+export const apparentVolume = (load: Pick<Load, 'vb' | 'fill'>): number =>
+  load.vb * (load.fill?.volumeGain ?? 1);
 
 export type Load = SealedLoad | VentedLoad | PassiveRadiatorLoad;
 export type LoadKind = Load['kind'];

@@ -21,6 +21,7 @@ const measurements = z.object({
   zma: curve.optional(),
   splice: z.number().positive().optional(),
   acousticOffset: z.number().optional(),
+  frdBaffle: z.enum(['half-space', 'in-box']).optional(),
 });
 
 export const projectSchema = z.object({
@@ -55,6 +56,7 @@ export const projectSchema = z.object({
     portFace: z.enum(['auto', 'front', 'rear', 'bottom', 'left', 'right']).optional(),
     portFlare: z.number().min(0).max(2).optional(),
     portWall: z.number().positive().optional(),
+    stuffing: z.enum(['none', 'light', 'medium', 'heavy']).optional(),
     radiatorCount: z.number().int().min(1).max(4).optional(),
     radiatorFace: z.enum(['rear', 'bottom', 'left', 'right']),
     radiator: z

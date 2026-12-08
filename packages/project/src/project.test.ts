@@ -112,4 +112,49 @@ describe('project', () => {
     const pipe = load.kind === 'vented' ? Math.round(portPipeResonance(load.port)) : 0;
     expect(r.selected!.notes.some((n) => n.message.includes(`near ${pipe} Hz`))).toBe(true);
   });
+
+  it('stuffing keeps the tuning with a shorter port', () => {
+    const p: Project = { ...newProject('p1'), driver: w165() };
+    p.load = { kind: 'vented', vb: 0.03, fb: 40, radiatorFace: 'rear' };
+    const bare = computeProject(p).selected!;
+    p.load.stuffing = 'heavy';
+    const filled = computeProject(p).selected!;
+    expect(filled.load.fill?.volumeGain).toBe(1.15);
+    expect(filled.load.vb).toBe(0.03);
+    expect(filled.response.fb).toBeCloseTo(40, 1);
+    const length = (c: typeof bare) => (c.load.kind === 'vented' ? c.load.port.length : 0);
+    expect(length(filled)).toBeLessThan(length(bare));
+    expect(parseProject(JSON.parse(JSON.stringify(p))).ok).toBe(true);
+  });
+
+  it('flares a printed port in proportion to the bore actually used', () => {
+    const p: Project = { ...newProject('p1'), driver: w165() };
+    p.load = {
+      kind: 'vented',
+      vb: 0.03,
+      portStyle: 'printed',
+      portFlare: 1,
+      portDiameter: 0.05,
+      radiatorFace: 'rear',
+    };
+    const load = computeProject(p).selected!.load;
+    expect(load.kind === 'vented' && load.port.flare).toBeCloseTo(0.025, 9);
+  });
+
+  it('adds no baffle step to an FRD measured in the box', () => {
+    const p: Project = { ...newProject('p1'), driver: w165() };
+    p.load = { kind: 'sealed', radiatorFace: 'rear' };
+    const freq = Array.from({ length: 50 }, (_, i) => 100 * 200 ** (i / 49));
+    p.main = { frd: { name: 'flat.frd', freq, magnitude: freq.map(() => 90) } };
+    const at = (r: ReturnType<typeof computeProject>, f: number) => {
+      const s = r.system!;
+      const i = s.sum.freq.findIndex((x) => x >= f);
+      return s.ways[0]!.db[i]!;
+    };
+    const half = computeProject(p);
+    p.main.frdBaffle = 'in-box';
+    const inBox = computeProject(p);
+    expect(at(inBox, 3000)).toBeCloseTo(90, 1);
+    expect(Math.abs(at(half, 3000) - 90)).toBeGreaterThan(0.5);
+  });
 });

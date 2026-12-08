@@ -2,6 +2,7 @@ import {
   crossoverParts,
   speakerImpedance,
   portRouteText,
+  STUFFING,
   type CuttingResult,
   type Project,
   type ProjectResult,
@@ -124,6 +125,10 @@ export async function reportPdf(
   if (d) line(`Driver: ${d.brand} ${d.model}`, 12, bold);
   if (sel) {
     line(`Loading: ${LOAD_LABELS[sel.kind]}, net volume ${(sel.load.vb * 1000).toFixed(1)} L`);
+    const stuffing = project.load.stuffing;
+    if (stuffing && stuffing !== 'none') {
+      line(`Stuffing: ${STUFFING[stuffing].label.toLowerCase()} (wool or polyester fibre)`, 10);
+    }
     if (sel.f3) line(`F3 ${sel.f3.toFixed(0)} Hz, F10 ${sel.f10?.toFixed(0) ?? '-'} Hz`);
     if (sel.load.kind === 'vented') {
       const p = sel.load.port;

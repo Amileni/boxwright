@@ -15,25 +15,20 @@ export function portEffectiveLength(
 export const portArea = (p: Pick<Port, 'diameter' | 'count'>): number =>
   p.count * Math.PI * (p.diameter / 2) ** 2;
 
-/** Total acoustic mass of the ports (in parallel), kg/m⁴. */
+/**
+ * Total acoustic mass of the ports (in parallel), kg/m⁴.
+ *
+ * Flared mouths are counted as the straight bore over the same length. The flow
+ * does not spread into the round-overs the way a plane wave would, so integrating
+ * ρ·dx/S(x) over the flare underestimates the mass and asks for ports far too long:
+ * the 2" flared port of the Madisound MD38T tunes 38 L to 30 Hz at 12.1 cm
+ * (confirmed by the impedance measured on Zaph|Audio's ZRT), where the integral
+ * asked for 17.6 cm and the straight-bore formula gives 14.0 cm (11.7 cm once the
+ * fibre fill of that box is counted).
+ */
 export function portMass(p: Port): number {
-  if (!p.flare) {
-    const one = (AIR_DENSITY * portEffectiveLength(p)) / (Math.PI * (p.diameter / 2) ** 2);
-    return one / p.count;
-  }
-  // Flared port: M = ρ·∫dx/S(x) along the centreline, plus the end corrections
-  // taken at the mouth radius (half of the total at each end).
-  const r0 = p.diameter / 2;
-  const rf = Math.min(p.flare, p.length / 2);
-  const n = 400;
-  let integral = 0;
-  for (let i = 0; i < n; i++) {
-    const x = ((i + 0.5) / n) * p.length;
-    integral += p.length / n / (Math.PI * flaredRadius(r0, rf, x, p.length) ** 2);
-  }
-  const rm = r0 + rf;
-  const ends = p.endCorrection / (Math.PI * rm);
-  return (AIR_DENSITY * (integral + ends)) / p.count;
+  const one = (AIR_DENSITY * portEffectiveLength(p)) / (Math.PI * (p.diameter / 2) ** 2);
+  return one / p.count;
 }
 
 /**
@@ -51,8 +46,7 @@ export function flaredRadius(r0: number, rf: number, x: number, length: number):
  * tuning, the port leaks midrange from inside the box around this frequency.
  */
 export function portPipeResonance(p: Port): number {
-  const rm = p.diameter / 2 + (p.flare ?? 0);
-  return SPEED_OF_SOUND / (2 * (p.length + p.endCorrection * rm));
+  return SPEED_OF_SOUND / (2 * portEffectiveLength(p));
 }
 
 /** Helmholtz tuning frequency of a box with ports, Hz. */
@@ -70,23 +64,10 @@ export function portLengthFor(
   p: Pick<Port, 'diameter' | 'count' | 'endCorrection' | 'flare'>,
 ): number {
   const sv = Math.PI * (p.diameter / 2) ** 2;
-  const straight =
+  return (
     (p.count * SPEED_OF_SOUND ** 2 * sv) / (4 * Math.PI ** 2 * fb ** 2 * vb) -
-    p.endCorrection * (p.diameter / 2);
-  if (!p.flare) return straight;
-  // Flared: the mass grows monotonically with the length, solve by bisection.
-  const target = 1 / ((2 * Math.PI * fb) ** 2 * boxCompliance(vb));
-  let lo = 0;
-  let hi = Math.max(0.01, straight * 2 + 4 * p.flare);
-  const mass = (length: number) => portMass({ ...p, length, count: p.count });
-  if (mass(lo) > target) return -1; // even a zero-length port tunes too low
-  while (mass(hi) < target) hi *= 2;
-  for (let i = 0; i < 60; i++) {
-    const mid = (lo + hi) / 2;
-    if (mass(mid) < target) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) / 2;
+    p.endCorrection * (p.diameter / 2)
+  );
 }
 
 /** Acoustic mass and compliance of n identical radiators in parallel. */

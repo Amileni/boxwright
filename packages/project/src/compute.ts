@@ -15,6 +15,7 @@ import {
   designVented,
   evaluate,
   pistonLimit,
+  apparentVolume,
   portLengthFor,
   portPipeResonance,
   radiatorRms,
@@ -22,6 +23,8 @@ import {
   sealedForVolume,
   toSimDriver,
   type Candidate,
+  type DesignNote,
+  type Fill,
   type Load,
   type LoadKind,
   type Port,
@@ -51,7 +54,7 @@ import {
 import { ELECTRONICS_VOLUME, designFilters, type FilterResult } from './filters.ts';
 import { computeSystem, midChamber, orderedWays, type SystemResult } from './system.ts';
 import { effectiveTargets } from './targets.ts';
-import type { LoadChoice, Project, WayChoice } from './types.ts';
+import type { LoadChoice, Project, Stuffing, WayChoice } from './types.ts';
 
 export interface DriverState {
   driver: Driver;
@@ -85,6 +88,57 @@ export function hasLoadOverrides(choice: LoadChoice): boolean {
   );
 }
 
+/**
+ * Fibre fill by amount (DESIGN.md, section 7.1): apparent volume gain and
+ * absorption Qa. Rules of thumb for polyester or wool: walls lined (light),
+ * half filled (medium), filled without packing (heavy).
+ */
+export const STUFFING: Record<Exclude<Stuffing, 'none'>, Fill & { label: string }> = {
+  light: { volumeGain: 1.04, qa: 40, label: 'Light: walls lined' },
+  medium: { volumeGain: 1.08, qa: 20, label: 'Medium: about half filled' },
+  heavy: { volumeGain: 1.15, qa: 10, label: 'Heavy: filled, not packed' },
+};
+
+export const fillFor = (s: Stuffing | undefined): Fill | undefined =>
+  s && s !== 'none' ? { volumeGain: STUFFING[s].volumeGain, qa: STUFFING[s].qa } : undefined;
+
+/**
+ * The same design with fibre fill: the box acts larger and is damped. The tuning
+ * is kept, so a port is shortened for the apparent volume.
+ */
+function withFill(
+  sim: SimDriver,
+  c: Candidate,
+  fill: Fill | undefined,
+  targets: Targets,
+): Candidate {
+  if (!fill) return c;
+  let load: Load = { ...c.load, fill };
+  let notes = c.design.notes;
+  if (load.kind === 'vented' && 'fb' in c.design) {
+    const port = { ...load.port };
+    port.length = Math.max(0.005, portLengthFor(apparentVolume(load), c.design.fb, port));
+    load = { ...load, port };
+    notes = withPipeNote(notes, port);
+  }
+  return evaluate(sim, c.kind, { ...c.design, load, notes } as Candidate['design'], targets);
+}
+
+/** The "Port pipe resonance" note, for the port actually used. */
+function withPipeNote(notes: DesignNote[], port: Port): DesignNote[] {
+  return notes.map((n) =>
+    n.message.startsWith('Port pipe resonance')
+      ? {
+          ...n,
+          message: n.message.replace(
+            /near \d+ Hz/,
+            `near ${portPipeResonance(port).toFixed(0)} Hz`,
+          ),
+        }
+      : n,
+  );
+}
+
 /** Design for one loading, honouring the user's overrides. */
 export function designFor(
   sim: SimDriver,
@@ -110,7 +164,11 @@ export function designFor(
     });
     if (choice.portDiameter !== undefined || choice.portCount !== undefined) {
       const port = { ...design.load.port };
-      if (choice.portDiameter !== undefined) port.diameter = choice.portDiameter;
+      if (choice.portDiameter !== undefined) {
+        port.diameter = choice.portDiameter;
+        // The mouths are flared in proportion to the bore actually used.
+        if (port.flare) port.flare = ((choice.portFlare ?? 0.5) * port.diameter) / 2;
+      }
       if (choice.portCount !== undefined) port.count = choice.portCount;
       port.length = portLengthFor(design.load.vb, design.fb, port);
       if (port.length < 0.005) {
@@ -121,18 +179,7 @@ export function designFor(
         port.length = 0.005;
       }
       design.load = { ...design.load, port };
-      // The pipe resonance follows the port actually used.
-      design.notes = design.notes.map((n) =>
-        n.message.startsWith('Port pipe resonance')
-          ? {
-              ...n,
-              message: n.message.replace(
-                /near \d+ Hz/,
-                `near ${portPipeResonance(port).toFixed(0)} Hz`,
-              ),
-            }
-          : n,
-      );
+      design.notes = withPipeNote(design.notes, port);
     }
     return evaluate(sim, 'vented', design, targets);
   }
@@ -277,9 +324,14 @@ export function computeProject(
   const rec = recommend(driver.sim, targets);
   result.recommendation = rec;
   const kind = project.load.kind ?? rec.best;
-  const selected = hasLoadOverrides(project.load)
-    ? designFor(driver.sim, kind, project.load, targets)
-    : rec.candidates.find((c) => c.kind === kind)!;
+  const selected = withFill(
+    driver.sim,
+    hasLoadOverrides(project.load)
+      ? designFor(driver.sim, kind, project.load, targets)
+      : rec.candidates.find((c) => c.kind === kind)!,
+    fillFor(project.load.stuffing),
+    targets,
+  );
   result.selected = selected;
 
   const density = project.enclosure.materialId

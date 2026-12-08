@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "id": "scan-speak/r2904-700000",
+  "brand": "Scan-Speak",
+  "model": "R2904/700000",
+  "kind": "tweeter",
+  "license": "CC-BY-4.0",
+  "sources": {
+    "datasheet": {
+      "type": "manufacturer",
+      "label": "Scan-Speak datasheet",
+      "url": "https://www.scan-speak.dk/datasheet/pdf/r2904-700000.pdf",
+      "retrievedAt": "2026-12-08"
+    }
+  },
+  "ts": {
+    "fs": {
+      "value": 520,
+      "unit": "Hz",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "re": {
+      "value": 3,
+      "unit": "ohm",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "le": {
+      "value": 0.00001,
+      "unit": "H",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "qms": {
+      "value": 2.9,
+      "unit": "",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "qes": {
+      "value": 0.38,
+      "unit": "",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "qts": {
+      "value": 0.33,
+      "unit": "",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "sd": {
+      "value": 0.00056,
+      "unit": "m^2",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "xmax": {
+      "value": 0.00025,
+      "unit": "m",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "bl": {
+      "value": 2.8,
+      "unit": "T*m",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "mms": {
+      "value": 0.0003,
+      "unit": "kg",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "cms": {
+      "value": 0.00031,
+      "unit": "m/N",
+      "source": "datasheet",
+      "status": "published"
+    }
+  },
+  "electrical": {
+    "zNominal": {
+      "value": 4,
+      "unit": "ohm",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "powerRms": {
+      "value": 160,
+      "unit": "W",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "sensitivity": {
+      "value": 94.5,
+      "unit": "dB SPL @ 2.83 V / 1 m",
+      "source": "datasheet",
+      "status": "published"
+    }
+  },
+  "mechanical": {
+    "nominalSize": {
+      "value": 0.026,
+      "unit": "m",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "outerDiameter": {
+      "value": 0.1038,
+      "unit": "m",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "cutoutDiameter": {
+      "value": 0.085,
+      "unit": "m",
+      "source": "datasheet",
+      "status": "derived"
+    },
+    "depth": {
+      "value": 0.0336,
+      "unit": "m",
+      "source": "datasheet",
+      "status": "published"
+    },
+    "displacementVolume": {
+      "value": 0.00012,
+      "unit": "m^3",
+      "source": "datasheet",
+      "status": "published"
+    }
+  },
+  "back": "closed",
+  "notes": "Revelator 6600 ring radiator. Cutout from the 83.9 mm body diameter. Maker recommends a 2nd-order high-pass at 2.5 kHz or above; Zaph|Audio crosses it at 1.7 kHz (LR4 acoustic) in the ZRT."
+}
