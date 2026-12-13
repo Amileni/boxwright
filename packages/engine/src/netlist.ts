@@ -32,6 +32,8 @@ export interface NetlistPart {
   type?: PartTypeId;
   /** Coil DCR or capacitor ESR, Ω, when not the default of its type. */
   loss?: number;
+  /** Tolerance the part needs, once checked (computed, not stored). */
+  tolerance?: number;
 }
 
 /** A named sub-circuit: a template, or a cell of a calculated network. */
@@ -400,4 +402,63 @@ export function ladderToNetlist(ladder: Ladder): WayNetlist {
   // No series element: the driver sits straight on the amplifier.
   if (line === NODE_IN) wires.push([NODE_IN, NODE_SPK_P]);
   return { parts, blocks, wires };
+}
+
+/**
+ * The netlist as a ladder, when it is one (series parts along the line from
+ * `in` to `spk+`, shunt branches from the line to `gnd`), for the drawing. The
+ * ladder's parts are the netlist's own part objects. Undefined for any other
+ * circuit (bridges, parts in the driver's return leg…).
+ */
+export function netlistToLadder(net: WayNetlist): Ladder | undefined {
+  if (checkNetlist(net).length) return undefined;
+  const find = merge(net);
+  const gnd = find(NODE_GND);
+  if (find(NODE_SPK_N) !== gnd) return undefined;
+  const target = find(NODE_SPK_P);
+  const live = net.parts.filter((p) => !isOpen(p) && !isShort(p));
+  const ends = (p: NetlistPart) => [find(p.nodes[0]), find(p.nodes[1])] as const;
+  const other = (p: NetlistPart, n: string) => {
+    const [a, b] = ends(p);
+    return a === n ? b : a;
+  };
+  const touching = (n: string, used: Set<NetlistPart>) =>
+    live.filter((p) => !used.has(p) && ends(p).includes(n));
+  const degree = (n: string) => live.filter((p) => ends(p).includes(n)).length;
+  const used = new Set<NetlistPart>();
+  const elements: Ladder['elements'] = [];
+  const special = (n: string) => n === gnd || n === target || n === find(NODE_IN);
+  let line = find(NODE_IN);
+  for (let guard = 0; guard <= live.length + 1; guard++) {
+    // Shunt branches: a part to gnd, or a chain through plain inner nodes.
+    const forward: NetlistPart[] = [];
+    for (const p of touching(line, used)) {
+      const chain = [p];
+      let at = other(p, line);
+      while (!special(at) && degree(at) === 2) {
+        const next = touching(at, new Set([...used, ...chain]))[0];
+        if (!next) break;
+        chain.push(next);
+        at = other(next, at);
+      }
+      if (at === gnd) {
+        chain.forEach((q) => used.add(q));
+        elements.push({ place: 'shunt', parts: chain, role: 'filter' });
+      } else forward.push(p);
+    }
+    if (!forward.length) break;
+    // One step along the line: one part, or parts in parallel to the same node.
+    const next = other(forward[0]!, line);
+    if (forward.some((p) => other(p, line) !== next) || next === gnd) return undefined;
+    forward.forEach((q) => used.add(q));
+    elements.push({
+      place: 'series',
+      parts: forward,
+      ...(forward.length > 1 ? { join: 'parallel' as const } : {}),
+      role: 'filter',
+    });
+    line = next;
+  }
+  if (line !== target || used.size !== live.length) return undefined;
+  return { elements, core: 'air' };
 }

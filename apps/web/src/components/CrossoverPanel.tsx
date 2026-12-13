@@ -15,9 +15,11 @@ import {
   amplifierPower,
   speakerImpedance,
   crossoverParts,
+  customise,
   pairScore,
   type CrossoverChoice,
   type CrossoverPart,
+  type CustomCrossover,
   type Project,
   type ProjectResult,
   type SystemResult,
@@ -26,6 +28,7 @@ import { AmplifierCard } from './AmplifierCard.tsx';
 import { Choice, NumberField, SelectField } from './fields.tsx';
 import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
+import { CustomCrossoverEditor, CustomStartCard } from './CustomCrossoverEditor.tsx';
 import { DspOutputs, Wiring, WiringOptions, outputOf } from './DspSetup.tsx';
 import { fmt, hz } from '../lib/format.ts';
 import { PART_UNIT, specialText, stressText } from '../lib/partText.ts';
@@ -95,7 +98,7 @@ function crossoverBody(project: Project, sys: SystemResult): string {
     }
     return `${lines.join('\n')}\n`;
   }
-  if (sys.ways.some((w) => w.network)) {
+  if (sys.ways.some((w) => w.network || w.netlist)) {
     const lines = [`Boxwright - ${project.name} - passive crossover, parts for ONE speaker`, ''];
     const parts = crossoverParts(sys);
     sys.ways.forEach((w, k) => {
@@ -138,11 +141,12 @@ function crossoverBody(project: Project, sys: SystemResult): string {
 }
 
 type Drive = SystemResult['layout'];
-type Tab = 'build' | 'tune' | 'amp' | 'more';
+type Tab = 'build' | 'tune' | 'custom' | 'amp' | 'more';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'build', label: 'Build' },
   { id: 'tune', label: 'Fine-tune' },
+  { id: 'custom', label: 'Customise' },
   { id: 'amp', label: 'Amplifier' },
   { id: 'more', label: 'Other wiring' },
 ];
@@ -216,6 +220,13 @@ export function CrossoverPanel({
   })();
   const ampText = amp ? amp.channels.map((c) => `${c.recommended} W`).join(' + ') : '—';
   const dspOutputs = sys.channels.filter((c) => c.dsp).length * speakers;
+  // Hand-edited networks: passive, with or without a DSP in front (not bi-amped).
+  const customisable = passive && sys.layout !== 'biamp';
+  const setCustom = (c: CustomCrossover | undefined) =>
+    set((x) => {
+      if (c) x.custom = c;
+      else delete x.custom;
+    });
 
   return (
     <>
@@ -295,7 +306,7 @@ export function CrossoverPanel({
       </dl>
 
       <div className="tabs tabs-large" role="tablist" aria-label="Crossover">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.id !== 'custom' || customisable).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -313,6 +324,26 @@ export function CrossoverPanel({
         <BuildTab sys={sys} parts={parts} project={project} speakers={speakers} />
       )}
       {tab === 'tune' && <TuneTab result={result} sys={sys} choice={choice} set={set} />}
+      {tab === 'custom' &&
+        customisable &&
+        (choice.custom ? (
+          <CustomCrossoverEditor
+            sys={sys}
+            parts={parts}
+            custom={choice.custom}
+            onChange={setCustom}
+            onLeave={() => setCustom(undefined)}
+          />
+        ) : (
+          <CustomStartCard
+            sys={sys}
+            onStart={(start) =>
+              update((p) => {
+                p.crossover = customise(choice, sys, start);
+              })
+            }
+          />
+        ))}
       {tab === 'amp' && (
         <>
           <AmplifierCard result={result} />

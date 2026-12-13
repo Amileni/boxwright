@@ -9,6 +9,7 @@ import {
   designZobel,
   ladderResponse,
   ladderToNetlist,
+  netlistToLadder,
   logspace,
   solveNetlist,
   type Complex,
@@ -195,6 +196,70 @@ describe('ladders as netlists', () => {
     ]);
     expect(net.parts.at(-1)!.nodes).toEqual(['n2', 'spk+']);
     expect(checkNetlist(net)).toEqual([]);
+  });
+});
+
+describe('netlists as ladders, for the drawing', () => {
+  it('find the ladder back, with the same response', () => {
+    const zobel = designZobel(6, 0.5e-3);
+    const ladder: Ladder = {
+      elements: [
+        {
+          place: 'series',
+          join: 'parallel',
+          parts: [
+            { kind: 'L', value: 2.2e-3 },
+            { kind: 'R', value: 6.8 },
+          ],
+          role: 'baffle',
+        },
+        { place: 'series', parts: [{ kind: 'L', value: 1.5e-3 }], role: 'filter' },
+        { place: 'shunt', parts: [{ kind: 'C', value: 8.2e-6 }], role: 'filter' },
+        {
+          place: 'shunt',
+          parts: [
+            { kind: 'R', value: zobel.r },
+            { kind: 'C', value: zobel.c },
+          ],
+          role: 'zobel',
+        },
+      ],
+      core: 'air',
+    };
+    const net = ladderToNetlist(ladder);
+    const back = netlistToLadder(net)!;
+    expect(back.elements.map((e) => [e.place, e.parts.length])).toEqual([
+      ['series', 2],
+      ['series', 1],
+      ['shunt', 1],
+      ['shunt', 2],
+    ]);
+    // The ladder holds the netlist's own parts.
+    expect(back.elements[1]!.parts[0]).toBe(net.parts[2]);
+    const a = ladderResponse(ladder, freqs, driver).h;
+    const b = ladderResponse(back, freqs, driver).h;
+    expect(gap(a, b).mag).toBeLessThan(1e-9);
+  });
+
+  it('give up on circuits that are not ladders', () => {
+    const bridge: WayNetlist = {
+      parts: [
+        { id: 'R1', kind: 'R', value: 4, nodes: ['in', 'a'] },
+        { id: 'R2', kind: 'R', value: 4, nodes: ['a', 'gnd'] },
+        { id: 'R3', kind: 'R', value: 8, nodes: ['in', 'spk+'] },
+        { id: 'R4', kind: 'R', value: 100, nodes: ['a', 'spk+'] },
+      ],
+      blocks: [],
+      wires: [['spk-', 'gnd']],
+    };
+    expect(netlistToLadder(bridge)).toBeUndefined();
+    const returnLeg: WayNetlist = {
+      parts: [{ id: 'R1', kind: 'R', value: 8, nodes: ['spk-', 'gnd'] }],
+      blocks: [],
+      wires: [['in', 'spk+']],
+    };
+    expect(netlistToLadder(returnLeg)).toBeUndefined();
+    expect(netlistToLadder(ladderToNetlist({ elements: [], core: 'air' }))!.elements).toEqual([]);
   });
 });
 

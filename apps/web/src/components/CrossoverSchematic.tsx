@@ -1,4 +1,13 @@
-import type { NetPart } from '@boxwright/engine';
+import {
+  NODE_GND,
+  NODE_IN,
+  NODE_SPK_N,
+  NODE_SPK_P,
+  netlistToLadder,
+  type Ladder,
+  type NetPart,
+  type WayNetlist,
+} from '@boxwright/engine';
 import type { CrossoverPart, SystemResult } from '@boxwright/project';
 import { fmt } from '../lib/format.ts';
 
@@ -21,11 +30,13 @@ function Symbol({
   x,
   y,
   vertical,
+  lit,
 }: {
   kind: NetPart['kind'];
   x: number;
   y: number;
-  vertical?: boolean;
+  vertical?: boolean | undefined;
+  lit?: boolean | undefined;
 }) {
   const rot = vertical ? `rotate(90 ${x} ${y})` : undefined;
   let d: string;
@@ -39,7 +50,14 @@ function Symbol({
     // Two plates.
     d = `M${x - 18} ${y} h15 M${x - 3} ${y - 9} v18 M${x + 3} ${y - 9} v18 M${x + 3} ${y} h15`;
   }
-  return <path d={d} transform={rot} />;
+  return (
+    <path
+      d={d}
+      transform={rot}
+      className={lit ? 'schematic-lit' : undefined}
+      strokeWidth={lit ? 2.6 : undefined}
+    />
+  );
 }
 
 function Label({
@@ -60,13 +78,113 @@ function Label({
   );
 }
 
-export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: CrossoverPart[] }) {
+/** Nodes of a netlist joined by its wires, as one name each. */
+function mergedNodes(net: WayNetlist) {
+  const parent = new Map<string, string>();
+  const find = (n: string): string => {
+    const p = parent.get(n);
+    if (p === undefined || p === n) return n;
+    const r = find(p);
+    parent.set(n, r);
+    return r;
+  };
+  const fixed = [NODE_GND, NODE_IN, NODE_SPK_P, NODE_SPK_N];
+  for (const [a, b] of net.wires) {
+    const ra = find(a);
+    const rb = find(b);
+    // A fixed node stays the name of its group.
+    if (ra === rb) continue;
+    if (fixed.includes(rb)) parent.set(ra, rb);
+    else parent.set(rb, ra);
+  }
+  return find;
+}
+
+/** Columns of a circuit that is not a ladder: one per node, the ground as the return line. */
+function nodeColumns(net: WayNetlist) {
+  const find = mergedNodes(net);
+  const gnd = find(NODE_GND);
+  const cols: string[] = [find(NODE_IN)];
+  const add = (n: string) => {
+    const r = find(n);
+    if (r !== gnd && !cols.includes(r)) cols.push(r);
+  };
+  for (const p of net.parts) p.nodes.forEach(add);
+  // The driver's terminals last.
+  for (const n of [NODE_SPK_P, NODE_SPK_N]) {
+    const r = find(n);
+    const i = cols.indexOf(r);
+    if (i > 0) cols.splice(i, 1);
+    if (r !== gnd && i !== 0) cols.push(r);
+  }
+  // Parts between two columns: the shortest on the line, longer ones stacked
+  // above whatever they would overlap.
+  const levels = new Map<NetPart, number>();
+  const bridges = net.parts
+    .map((p) => {
+      const [u, v] = [cols.indexOf(find(p.nodes[0])), cols.indexOf(find(p.nodes[1]))].sort(
+        (x, y) => x - y,
+      ) as [number, number];
+      return { p, u, v };
+    })
+    .filter((b) => b.u >= 0)
+    .sort((x, y) => x.v - x.u - (y.v - y.u));
+  const placed: { u: number; v: number; level: number }[] = [];
+  for (const b of bridges) {
+    const taken = new Set(placed.filter((q) => q.u < b.v && q.v > b.u).map((q) => q.level));
+    let level = 0;
+    while (taken.has(level)) level++;
+    placed.push({ u: b.u, v: b.v, level });
+    levels.set(b.p, level);
+  }
+  const maxLevel = Math.max(0, ...placed.map((q) => q.level));
+  return { find, gnd, cols, levels, maxLevel };
+}
+
+/** Room above a way for parts stacked over its line. */
+const LEVEL = 30;
+const headroom = (d: Drawn) => ('net' in d ? nodeColumns(d.net).maxLevel * LEVEL : 0);
+
+type Drawn = { ladder: Ladder } | { net: WayNetlist };
+
+export function CrossoverSchematic({
+  sys,
+  parts,
+  highlight,
+}: {
+  sys: SystemResult;
+  parts: CrossoverPart[];
+  /** Part shown in bold (hovered in the editor). */
+  highlight?: NetPart | undefined;
+}) {
   const refOf = (p: NetPart) => parts.find((x) => x.part === p)?.ref ?? '';
   const value = (p: NetPart) => fmt(p.value, UNIT[p.kind], 2);
-  const ways = sys.ways.filter((w) => w.network);
-  const rungs = Math.max(...ways.map((w) => w.network!.elements.length), 1);
+  const drawn = new Map<string, Drawn>();
+  for (const w of sys.ways) {
+    if (w.network) drawn.set(w.id, { ladder: w.network });
+    else if (w.netlist && w.netlist.parts.length) {
+      const ladder = netlistToLadder(w.netlist);
+      drawn.set(w.id, ladder ? { ladder } : { net: w.netlist });
+    }
+  }
+  const ways = sys.ways.filter((w) => drawn.has(w.id));
+  if (!ways.length) return null;
+  const width0 = (w: (typeof ways)[number]) => {
+    const d = drawn.get(w.id)!;
+    return 'ladder' in d ? d.ladder.elements.length : nodeColumns(d.net).cols.length;
+  };
+  const rungs = Math.max(...ways.map(width0), 1);
   const width = 70 + rungs * STEP + 110;
-  const height = ways.length * ROW + 10;
+  // Each way's top: the ways above, plus its own headroom.
+  const tops: number[] = [];
+  let y0 = 0;
+  for (const w of ways) {
+    const extra = headroom(drawn.get(w.id)!);
+    tops.push(y0 + extra);
+    y0 += ROW + extra;
+  }
+  const height = y0 + 10;
+  const lastTop = tops.at(-1)!;
   const busX = 44;
 
   return (
@@ -79,17 +197,34 @@ export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: C
       stroke="currentColor"
       strokeWidth="1.3"
     >
-      <Label x={6} y={LINE + 4} text="+" anchor="start" />
-      <Label x={6} y={RET + 4} text="−" anchor="start" />
-      <Label x={6} y={LINE - 12} text="Amp" anchor="start" />
       {/* Amplifier buses down to every way. */}
-      <path d={`M14 ${LINE} H${busX} V${(ways.length - 1) * ROW + LINE}`} />
-      <path d={`M14 ${RET} H${busX - 10} V${(ways.length - 1) * ROW + RET}`} />
+      <Label x={6} y={tops[0]! + LINE + 4} text="+" anchor="start" />
+      <Label x={6} y={tops[0]! + RET + 4} text="−" anchor="start" />
+      <Label x={6} y={tops[0]! + LINE - 12} text="Amp" anchor="start" />
+      <path d={`M14 ${tops[0]! + LINE} H${busX} V${lastTop + LINE}`} />
+      <path d={`M14 ${tops[0]! + RET} H${busX - 10} V${lastTop + RET}`} />
       {ways.map((w, k) => {
-        const top = k * ROW;
+        const top = tops[k]!;
         const yS = top + LINE;
         const yR = top + RET;
-        const els = w.network!.elements;
+        const d = drawn.get(w.id)!;
+        if ('net' in d) {
+          return (
+            <NodeDrawing
+              key={w.id}
+              label={w.label}
+              net={d.net}
+              top={top}
+              busX={busX}
+              first={k === 0}
+              inverted={w.inverted}
+              refOf={refOf}
+              value={value}
+              highlight={highlight}
+            />
+          );
+        }
+        const els = d.ladder.elements;
         const end = busX + els.length * STEP + 24;
         return (
           <g key={w.id}>
@@ -116,8 +251,8 @@ export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: C
                     <path
                       d={`M${cx - 22} ${yS - 13} h4 M${cx + 18} ${yS - 13} h4 M${cx - 22} ${yS + 13} h4 M${cx + 18} ${yS + 13} h4`}
                     />
-                    <Symbol kind={a.kind} x={cx} y={yS - 13} />
-                    <Symbol kind={b.kind} x={cx} y={yS + 13} />
+                    <Symbol kind={a.kind} x={cx} y={yS - 13} lit={a === highlight} />
+                    <Symbol kind={b.kind} x={cx} y={yS + 13} lit={b === highlight} />
                     <Label x={cx} y={yS - 24} text={`${refOf(a)} ${value(a)}`} />
                     <Label x={cx} y={yS + 32} text={`${refOf(b)} ${value(b)}`} />
                   </g>
@@ -128,7 +263,7 @@ export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: C
                 return (
                   <g key={i}>
                     <path d={`M${x0} ${yS} H${cx - 18} M${cx + 18} ${yS} H${x0 + STEP}`} />
-                    <Symbol kind={p.kind} x={cx} y={yS} />
+                    <Symbol kind={p.kind} x={cx} y={yS} lit={p === highlight} />
                     <Label x={cx} y={yS - 13} text={`${refOf(p)} ${value(p)}`} />
                   </g>
                 );
@@ -149,7 +284,7 @@ export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: C
                         <path
                           d={`M${cx} ${yS + seg * j} V${cy - 18} M${cx} ${cy + 18} V${yS + seg * (j + 1)}`}
                         />
-                        <Symbol kind={p.kind} x={cx} y={cy} vertical />
+                        <Symbol kind={p.kind} x={cx} y={cy} vertical lit={p === highlight} />
                         <Label
                           x={cx + 12}
                           y={cy + 4}
@@ -162,19 +297,121 @@ export function CrossoverSchematic({ sys, parts }: { sys: SystemResult; parts: C
                 </g>
               );
             })}
-            {/* Driver, wired + to the line unless the polarity is inverted. */}
-            <path d={`M${busX + els.length * STEP} ${yS} H${end + 30} V${yS + 30}`} />
-            <path d={`M${end + 30} ${yR} V${yR - 30}`} />
-            <rect x={end + 24} y={yS + 30} width="12" height={yR - yS - 60} />
-            <path
-              d={`M${end + 36} ${yS + 36} L${end + 52} ${yS + 22} V${yR - 22} L${end + 36} ${yR - 36}`}
-            />
-            <Label x={end + 18} y={yS + 40} text={w.inverted ? '−' : '+'} anchor="end" />
-            <Label x={end + 18} y={yR - 32} text={w.inverted ? '+' : '−'} anchor="end" />
-            {w.inverted && <Label x={end + 58} y={yS + 24} text="inverted" anchor="start" />}
+            <path d={`M${busX + els.length * STEP} ${yS} H${end + 30}`} />
+            <Driver x={end + 30} yS={yS} yR={yR} inverted={w.inverted} />
           </g>
         );
       })}
     </svg>
+  );
+}
+
+/** Driver between the signal line and the return line at x, + on top unless inverted. */
+function Driver({ x, yS, yR, inverted }: { x: number; yS: number; yR: number; inverted: boolean }) {
+  return (
+    <g>
+      <path d={`M${x} ${yS} V${yS + 30} M${x} ${yR} V${yR - 30}`} />
+      <rect x={x - 6} y={yS + 30} width="12" height={yR - yS - 60} />
+      <path d={`M${x + 6} ${yS + 36} L${x + 22} ${yS + 22} V${yR - 22} L${x + 6} ${yR - 36}`} />
+      <Label x={x - 12} y={yS + 40} text={inverted ? '−' : '+'} anchor="end" />
+      <Label x={x - 12} y={yR - 32} text={inverted ? '+' : '−'} anchor="end" />
+      {inverted && <Label x={x + 28} y={yS + 24} text="inverted" anchor="start" />}
+    </g>
+  );
+}
+
+/**
+ * Any circuit: one column per node along the signal line, the ground as the
+ * return line. Parts to the ground hang from their node; the others bridge
+ * their two columns, stacked above the line.
+ */
+function NodeDrawing({
+  label,
+  net,
+  top,
+  busX,
+  first,
+  inverted,
+  refOf,
+  value,
+  highlight,
+}: {
+  label: string;
+  net: WayNetlist;
+  top: number;
+  busX: number;
+  first: boolean;
+  inverted: boolean;
+  refOf: (p: NetPart) => string;
+  value: (p: NetPart) => string;
+  highlight: NetPart | undefined;
+}) {
+  const yS = top + LINE;
+  const yR = top + RET;
+  const { find, gnd, cols, levels, maxLevel } = nodeColumns(net);
+  const xOf = (n: string) => busX + 20 + cols.indexOf(find(n)) * STEP;
+  const spkP = find(NODE_SPK_P);
+  const spkN = find(NODE_SPK_N);
+  const end = busX + 20 + cols.length * STEP;
+  const shunts = new Map<string, number>();
+  return (
+    <g>
+      <Label x={busX + 4} y={top + 12 - maxLevel * LEVEL} text={label} anchor="start" />
+      {!first && (
+        <>
+          <circle cx={busX} cy={yS} r="2" fill="currentColor" />
+          <circle cx={busX - 10} cy={yR} r="2" fill="currentColor" />
+        </>
+      )}
+      <path d={`M${busX - 10} ${yR} H${end + 40}`} />
+      <path d={`M${busX} ${yS} H${xOf(NODE_IN)}`} />
+      {cols.map((n) => (
+        <circle key={n} cx={xOf(n)} cy={yS} r="2.5" fill="currentColor" />
+      ))}
+      {net.parts.map((p) => {
+        const a = find(p.nodes[0]);
+        const b = find(p.nodes[1]);
+        const ref = `${refOf(p)} ${value(p)}`;
+        const lit = p === highlight;
+        if (a === gnd || b === gnd) {
+          const n = a === gnd ? b : a;
+          const k = shunts.get(n) ?? 0;
+          shunts.set(n, k + 1);
+          const x = xOf(n) + 14 + k * 30;
+          const cy = (yS + yR) / 2;
+          return (
+            <g key={p.id}>
+              <path d={`M${xOf(n)} ${yS} H${x} V${cy - 18} M${x} ${cy + 18} V${yR}`} />
+              <Symbol kind={p.kind} x={x} y={cy} vertical lit={lit} />
+              <Label x={x + 10} y={cy + 4} text={ref} anchor="start" />
+            </g>
+          );
+        }
+        const [xa, xb] = [xOf(a), xOf(b)].sort((u, v) => u - v) as [number, number];
+        const y = yS - (levels.get(p) ?? 0) * LEVEL;
+        const cx = (xa + xb) / 2;
+        return (
+          <g key={p.id}>
+            <path d={`M${xa} ${yS} V${y} H${cx - 18} M${cx + 18} ${y} H${xb} V${yS}`} />
+            <Symbol kind={p.kind} x={cx} y={y} lit={lit} />
+            <Label x={cx} y={y - 12} text={ref} anchor="middle" />
+          </g>
+        );
+      })}
+      {spkN === gnd ? (
+        <>
+          <path d={`M${xOf(spkP)} ${yS} H${end + 30}`} />
+          <Driver x={end + 30} yS={yS} yR={yR} inverted={inverted} />
+        </>
+      ) : (
+        <>
+          {/* The driver's − goes back to its own node. */}
+          <path
+            d={`M${xOf(spkP)} ${yS} H${end + 30} M${end + 30} ${yR - 14} H${xOf(spkN)} V${yS}`}
+          />
+          <Driver x={end + 30} yS={yS} yR={yR - 14} inverted={inverted} />
+        </>
+      )}
+    </g>
   );
 }

@@ -195,7 +195,7 @@ export async function reportPdf(
     if (!filters.passive.parts.length) line('No part needed.', 10);
   }
   const sys = result.system;
-  if (sys && sys.ways.some((w) => w.network)) {
+  if (sys && sys.ways.some((w) => w.network || w.netlist)) {
     y -= 8;
     line(`Passive crossover (${sys.ways.length} ways), parts for one speaker`, 13, bold);
     if (sys.kit) line(`Ready-made board: ${sys.kit.brand} ${sys.kit.model} (${sys.kit.url})`, 10);

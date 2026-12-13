@@ -7,9 +7,12 @@ import {
   ladderResponse,
   PART_TYPES,
   isStock,
+  checkNetlist,
   ladderToNetlist,
   nearestStock,
   netlistStress,
+  netPartType,
+  partLoss,
   stockPair,
   typeLoss,
   typeOfPart,
@@ -33,7 +36,6 @@ import {
   filterAt,
   mul,
   coilCoreFor,
-  partCost,
   ladderCost,
   CHEAP_STOCK,
   costWeight,
@@ -58,6 +60,7 @@ import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
+import { blankCircuit } from './custom-crossover.ts';
 import type { AmpPower } from './amplifier.ts';
 import { kitById, kitLadder, kitLoad, kitPad, type CrossoverKit } from './kits.ts';
 import type {
@@ -534,7 +537,7 @@ function system(input: SystemInput): SystemResult | undefined {
   // Passive: 12 dB/oct by default (fewer, cheaper parts); active: 24 dB/oct.
   const defaults = defaultPoints(ways).map((d) => (passive ? { ...d, order: 2 } : d));
   // A ready-made board sets its own points (DESIGN.md, section 10.15).
-  const kitAsked = passive ? kitById(choice.kit) : undefined;
+  const kitAsked = passive && !choice.custom ? kitById(choice.kit) : undefined;
   const kit = kitAsked && kitAsked.ways === ways.length ? kitAsked : undefined;
   if (kitAsked && !kit) {
     say.error(
@@ -625,7 +628,7 @@ function system(input: SystemInput): SystemResult | undefined {
       phase: w.phase,
       // Passive: the network replaces the filters. Active: filters, plus the EQ.
       ...(w.transfer ? { transfer: w.transfer } : {}),
-      ...(w.network
+      ...(w.network || w.netlist
         ? {
             ...(w.dsp?.highPass ? { highPass: w.dsp.highPass } : {}),
             ...(w.dsp?.lowPass ? { lowPass: w.dsp.lowPass } : {}),
@@ -690,7 +693,50 @@ function system(input: SystemInput): SystemResult | undefined {
   }
 
   let totalImpedance: number[] | undefined;
-  if (kit) {
+  // A hand-edited network replaces the calculated one (CUSTOM_CROSSOVER.md).
+  const custom = passive && !biamp ? choice.custom : undefined;
+  if (custom) {
+    const zins: Complex[][] = [];
+    full.forEach((w, i) => {
+      // A copy: the computation marks tolerances on the parts.
+      const netlist = structuredClone(custom.ways[i] ?? blankCircuit());
+      const issues = checkNetlist(netlist);
+      const r = issues.length
+        ? undefined
+        : solveNetlist(netlist, freq, complexZ(w.impedance, w.impedancePhase));
+      if (!r) {
+        say.error(
+          `${WAY_LABELS[w.id]}: the custom crossover cannot be simulated. ${issues.map((x) => x.message).join(' ')}`,
+        );
+        full[i] = {
+          ...w,
+          gain: 0,
+          delay: 0,
+          netlist,
+          transfer: freq.map(() => c(1e-6)),
+          inputImpedance: freq.map(() => NaN),
+        };
+        return;
+      }
+      full[i] = {
+        ...w,
+        gain: 0,
+        delay: 0,
+        netlist,
+        transfer: r.h,
+        inputImpedance: r.zin.map((z) => abs(z)),
+      };
+      zins.push(r.zin);
+    });
+    if (zins.length) totalImpedance = parallelImpedance(zins).map((z) => abs(z));
+    const board = /^board:(.+)$/.exec(custom.basedOn)?.[1];
+    const from = board ? kitById(board) : undefined;
+    say.info(
+      from
+        ? `Custom crossover, based on the ${from.brand} ${from.model} board: its part values are modelled from its description, not published.`
+        : 'Custom crossover: the network is yours, simulated with the drivers in the box.',
+    );
+  } else if (kit) {
     // The board as it is: no fitting, no stock values to choose.
     const ratings = [
       kit.impedance.woofer,
@@ -882,7 +928,7 @@ function system(input: SystemInput): SystemResult | undefined {
 
   // Every passive way is simulated through its netlist (CUSTOM_CROSSOVER.md,
   // section 5): the same circuit as the ladder, solved by nodal analysis.
-  if (full.some((w) => w.network)) {
+  if (!custom && full.some((w) => w.network)) {
     const zins: Complex[][] = [];
     full.forEach((w, i) => {
       if (!w.network) return;
@@ -993,7 +1039,33 @@ function system(input: SystemInput): SystemResult | undefined {
       return m;
     };
     full.forEach((w, k) => {
-      if (!w.network) return;
+      if (!w.network) {
+        // Custom: the same test on the way's netlist.
+        const net = custom ? w.netlist : undefined;
+        if (!net || checkNetlist(net).length) return;
+        const base = w.transfer!;
+        for (const p of net.parts) {
+          const v = p.value;
+          let ok = TOLERANCES.at(-1)!;
+          for (const t of TOLERANCES) {
+            let worst = 0;
+            for (const sgn of [1, -1]) {
+              p.value = v * (1 + sgn * t);
+              const h = solveNetlist(net, freq, loads[k]!)?.h ?? base;
+              w.transfer = inputH ? h.map((x, j) => mul(x, inputH![j]!)) : h;
+              worst = Math.max(worst, shift());
+            }
+            p.value = v;
+            w.transfer = base;
+            if (worst <= 0.5) {
+              ok = t;
+              break;
+            }
+          }
+          p.tolerance = ok;
+        }
+        return;
+      }
       const base = w.transfer!;
       for (const e of w.network.elements) {
         for (const p of e.parts) {
@@ -1049,8 +1121,9 @@ function system(input: SystemInput): SystemResult | undefined {
     });
     w.filterDb = freq.map((f, k) => {
       let t = w.transfer ? w.transfer[k]! : c(1);
-      if (w.network && w.dsp?.highPass) t = mul(t, filterAt('hp', w.dsp.highPass, f));
-      if (!w.network) {
+      const net = w.network || w.netlist;
+      if (net && w.dsp?.highPass) t = mul(t, filterAt('hp', w.dsp.highPass, f));
+      if (!net) {
         if (w.highPass) t = mul(t, filterAt('hp', w.highPass, f));
         if (w.lowPass) t = mul(t, filterAt('lp', w.lowPass, f));
       }
@@ -1158,6 +1231,8 @@ export interface CrossoverPart {
   ref: string;
   /** Index of the way in `SystemResult.ways`. */
   way: number;
+  /** Id of the part in the way's netlist. */
+  id: string;
   part: NetPart;
   role: ElementRole;
   /** Catalogue type (CUSTOM_CROSSOVER.md, section 4). */
@@ -1200,7 +1275,7 @@ export function crossoverParts(sys: SystemResult, amp?: AmpPower): CrossoverPart
   const out: CrossoverPart[] = [];
   sys.ways.forEach((w, k) => {
     const stress =
-      w.netlist && drives[k]
+      w.netlist && drives[k] && !checkNetlist(w.netlist).length
         ? netlistStress(
             w.netlist,
             sys.sum.freq,
@@ -1208,6 +1283,59 @@ export function crossoverParts(sys: SystemResult, amp?: AmpPower): CrossoverPart
             drives[k]!,
           )
         : undefined;
+    const entry = (
+      p: NetPart,
+      id: string,
+      ref: string,
+      role: ElementRole,
+      type: PartTypeId,
+      loss: number,
+    ) => {
+      const t = PART_TYPES[type];
+      let spec = t.label;
+      if (p.kind === 'L') spec += ` (about ${loss.toFixed(2)} Ω DC)`;
+      else if (p.kind === 'C') spec += `, ${t.volts} V or more`;
+      else if (role === 'pad') spec += ' (level)';
+      const st = stress?.[id];
+      let overload: string | undefined;
+      if (st && t.watts && st.power > t.watts) {
+        overload = `dissipates about ${st.power.toFixed(1)} W, more than its ${t.watts} W`;
+      } else if (st && t.volts && st.voltagePeak > t.volts) {
+        overload = `sees ${st.voltagePeak.toFixed(0)} V peaks, more than its ${t.volts} V`;
+      }
+      const stocked = p.value > 0 && isStock(type, p.value);
+      const pair = stocked || p.value <= 0 ? undefined : stockPair(type, p.value);
+      out.push({
+        ref,
+        id,
+        way: k,
+        part: p,
+        role,
+        type,
+        spec,
+        loss,
+        price: PART_TYPES[type].price(p.value),
+        tolerance: p.tolerance ?? 0.05,
+        ...(stocked
+          ? {}
+          : { special: { nearest: nearestStock(type, p.value), ...(pair ? { pair } : {}) } }),
+        ...(st ? { stress: st } : {}),
+        ...(overload ? { overload } : {}),
+      });
+    };
+    if (!w.network && w.netlist) {
+      // Custom: the netlist itself, labelled by the user's editor.
+      for (const p of w.netlist.parts) {
+        const block = w.netlist.blocks.find((b) => b.parts.includes(p.id));
+        const role: ElementRole =
+          block?.role === 'pad' || block?.role === 'zobel' || block?.role === 'baffle'
+            ? block.role
+            : 'filter';
+        const label = (p as { label?: string }).label || p.id;
+        entry(p, p.id, label, role, netPartType(p), partLoss(p));
+      }
+      return;
+    }
     // Netlist ids follow the ladder, numbered by kind within the way.
     const inWay: Record<string, number> = { L: 0, C: 0, R: 0 };
     for (const e of w.network?.elements ?? []) {
@@ -1215,37 +1343,8 @@ export function crossoverParts(sys: SystemResult, amp?: AmpPower): CrossoverPart
         const id = `${p.kind}${++inWay[p.kind]!}`;
         if (!added(e.role)) continue;
         count[p.kind]!++;
-        const core = p.core ?? w.network?.core ?? 'air';
-        const type = typeOfPart(p, core);
-        const t = PART_TYPES[type];
-        const loss = typeLoss(type, p.value);
-        let spec = t.label;
-        if (p.kind === 'L') spec += ` (about ${loss.toFixed(2)} Ω DC)`;
-        else if (p.kind === 'C') spec += `, ${t.volts} V or more`;
-        else if (e.role === 'pad') spec += ' (level)';
-        const st = stress?.[id];
-        let overload: string | undefined;
-        if (st && t.watts && st.power > t.watts) {
-          overload = `dissipates about ${st.power.toFixed(1)} W, more than its ${t.watts} W`;
-        } else if (st && t.volts && st.voltagePeak > t.volts) {
-          overload = `sees ${st.voltagePeak.toFixed(0)} V peaks, more than its ${t.volts} V`;
-        }
-        const nearest = nearestStock(type, p.value);
-        const pair = isStock(type, p.value) ? undefined : stockPair(type, p.value);
-        out.push({
-          ref: `${p.kind}${count[p.kind]}`,
-          way: k,
-          part: p,
-          role: e.role,
-          type,
-          spec,
-          loss,
-          price: partCost(p, core),
-          tolerance: p.tolerance ?? 0.05,
-          ...(isStock(type, p.value) ? {} : { special: { nearest, ...(pair ? { pair } : {}) } }),
-          ...(st ? { stress: st } : {}),
-          ...(overload ? { overload } : {}),
-        });
+        const type = typeOfPart(p, p.core ?? w.network?.core ?? 'air');
+        entry(p, id, `${p.kind}${count[p.kind]}`, e.role, type, typeLoss(type, p.value));
       }
     }
   });

@@ -234,7 +234,7 @@ export function ChartsPanel({ result, theme, compare }: Props) {
           sys.ways.forEach((w, i) =>
             s.push({
               label: `${w.label.split(':')[0]!} alone`,
-              values: w.db.map((v) => v + (w.network ? 0 : w.gain)),
+              values: w.db.map((v) => v + (w.network || w.netlist ? 0 : w.gain)),
               color: WAY_COLORS[i] ?? '--muted',
               faded: true,
               alpha: 0.3,

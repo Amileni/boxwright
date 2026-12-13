@@ -13,6 +13,7 @@ const part = (
 ): CrossoverPart => ({
   ref,
   way: 0,
+  id: ref,
   part: { kind, value },
   role: 'filter',
   type,

@@ -1464,3 +1464,144 @@ details .params {
 .note-warning {
   border-left-color: #e0a100;
 }
+
+/* Custom crossover editor (CUSTOM_CROSSOVER.md, section 6). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.custom-starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  height: auto;
+  padding: 10px 12px;
+  white-space: normal;
+}
+
+.custom-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.custom-head h2 {
+  margin: 0;
+}
+
+.custom-head .spacer {
+  flex: 1;
+}
+
+.schematic-lit {
+  color: var(--accent);
+  stroke: var(--accent);
+}
+
+.custom-way h3 {
+  margin-top: 0;
+}
+
+.check-list {
+  margin: 0 0 8px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.custom-parts select {
+  max-width: 13em;
+}
+
+.custom-parts td,
+.custom-parts th {
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.input-unit.compact {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.input-unit.compact input {
+  width: 5.5em;
+  flex: none;
+}
+
+.input-unit.compact .unit {
+  min-width: 0;
+}
+
+.custom-block-head th {
+  text-align: left;
+  font-weight: 600;
+}
+
+.custom-block-head .link-button {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.custom-block-actions {
+  text-align: right;
+}
+
+.custom-parts tr.check-warn input,
+.custom-parts tr.check-warn select {
+  border-color: var(--warning);
+}
+
+.custom-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.custom-add-block {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.custom-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.custom-nodes input {
+  width: 9em;
+}
+
+.custom-parts {
+  display: block;
+  overflow-x: auto;
+}
+
+.custom-wires ul {
+  list-style: none;
+  padding-left: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+}

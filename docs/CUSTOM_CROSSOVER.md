@@ -126,6 +126,18 @@ One panel per way (woofer, mid, tweeter), each its own circuit between the ampli
 - **Undo / redo** for edits.
 - The crossover switches to **custom** at the first edit. The simple view (crossover points, slopes, boards) stays the default, and "Customise the crossover" opens the editor.
 
+As implemented (phase 3):
+
+- **Where**: a **Customise** tab next to Build and Fine-tune, for passive crossovers with or without a DSP in front (not bi-amped). It first offers the three starting points of section 2; "Back to the calculated crossover" deletes the custom circuit.
+- **Polarity**: starting a custom crossover keeps the polarities Boxwright had chosen as the user's own (the Fine-tune checkboxes), so the response is unchanged until the first edit.
+- **Adding a part** puts it in series right before the driver's + (what reached the driver now reaches the new part), or across the driver; its nodes are then chosen from the menus. Wires (zero-ohm connections) are listed and editable the same way, and inner nodes can be added and renamed.
+- **Templates** (`packages/project/src/custom-crossover.ts`): high-pass and low-pass 1st to 4th order (Linkwitz-Riley, Butterworth, Bessel) sized by the crossover fit on a resistive load equal to the driver's impedance at the frequency, then stock values; L-pad; Zobel from the driver's Re and Le; notch as a series LCR across the driver or a parallel LCR in series (Q about 2); baffle step cell. Series blocks go in before the driver like a part; Zobel and the series-LCR notch go across it. Removing a series block puts a wire in its place.
+- **Wiring checks**: a part joining a node to itself is marked on its line; a floating node, a disconnected or shorted driver, or a shorted amplifier are listed above the way, whose simulation is suspended (an error in the Notes menu).
+- **Schematic**: a circuit that is a ladder is drawn as today (`netlistToLadder` in the engine finds it); any other gets the node-column layout, parts to the ground hanging from their node and the others bridging their columns, stacked when they overlap. The hovered line's part is drawn in the accent colour.
+- **Undo / redo**: buttons and Ctrl+Z / Ctrl+Y, 100 steps, kept while the tab is open.
+- **Tolerances** (DESIGN.md section 10.15) are computed on the custom netlist the same way.
+- **Acceptance**: `custom-crossover.test.ts` enters the ZRT crossover (with its notch) and the Classix II one part by part and checks each way against a hand-computed ladder.
+
 ## 7. Target profiles [Decision]
 
 The profile only changes the curve the **sum** aims at. The per-way slopes (family, order, frequency) stay chosen as today. One profile is active at a time. It is used by Recalculate and Optimise, and drawn dotted on the response chart.

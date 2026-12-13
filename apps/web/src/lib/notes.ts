@@ -89,7 +89,7 @@ export function useProjectNotes(project: Project, result: ProjectResult): StepNo
     const amp = amplifierPower(project, result);
     for (const n of amp?.notes ?? []) add('filters', n.level, n.message);
     // Crossover parts pushed past their rating at the target level.
-    if (sys?.ways.some((w) => w.network)) {
+    if (sys?.ways.some((w) => w.network || w.netlist)) {
       for (const p of crossoverParts(sys, amp)) {
         if (p.overload) {
           add(
