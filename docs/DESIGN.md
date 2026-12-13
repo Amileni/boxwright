@@ -454,6 +454,8 @@ The values are fitted to the **acoustic** target of the way: its level times the
 
 Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the speaker; coils with their typical resistance), the polarity to wire, the impedance the amplifier sees (sum of the branches, with a warning under 3.2 Ω), a text parts list and the PDF. With RS150-8 + SB26STAC-C000-4 (models, no FRD) the 12 dB/oct sum stays within ±2 dB from 150 Hz to 15 kHz.
 
+Hand-edited networks (netlist, part catalogue, target profiles, snapshots) are specified in [CUSTOM_CROSSOVER.md](CUSTOM_CROSSOVER.md).
+
 ### 10.11.1 Fewer, cheaper parts
 
 **Goal.** *Precision* (default) fits as closely as stock parts allow; *Cost* trades a little accuracy for fewer, cheaper parts. Both rank designs by fit + weight × price, with typical retail prices (10 W cement resistor about 1 €, film capacitor 0.8 € + 0.15 €/µF, 18 AWG coil 3 € + 3.5 €/mH on air or 1.2 €/mH on iron): 0.01 dB per € in precision, only to choose between equally good designs (a 10 mH coil doing a resistor's work never wins), 0.08 dB per € in cost.
