@@ -24,6 +24,80 @@ const measurements = z.object({
   frdBaffle: z.enum(['half-space', 'in-box']).optional(),
 });
 
+// Custom passive crossover (CUSTOM_CROSSOVER.md, section 3).
+const node = z.string().min(1).max(40);
+const wayCircuit = z.object({
+  parts: z
+    .array(
+      z
+        .object({
+          id: z.string().min(1),
+          label: z.string(),
+          kind: z.enum(['L', 'C', 'R']),
+          value: z.number().nonnegative().finite(),
+          nodes: z.tuple([node, node]),
+          core: z.enum(['air', 'iron']).optional(),
+          loss: z.number().nonnegative().finite().optional(),
+          type: z.string().optional(),
+          locked: z.boolean().optional(),
+          edited: z.boolean().optional(),
+        })
+        .refine((p) => p.nodes[0] !== p.nodes[1], 'A part cannot join a node to itself.'),
+    )
+    .max(200),
+  blocks: z.array(
+    z.object({
+      id: z.string().min(1),
+      name: z.string(),
+      role: z.enum(['filter', 'pad', 'zobel', 'baffle', 'high-pass', 'low-pass']).optional(),
+      parts: z.array(z.string()),
+      template: z.string().optional(),
+      terminals: z.array(node).optional(),
+      folded: z.boolean().optional(),
+    }),
+  ),
+  wires: z.array(z.tuple([node, node])),
+  nodeNames: z.record(z.string(), z.string()).optional(),
+});
+const targetProfile = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('flat'), offset: z.number().optional() }),
+  z.object({
+    kind: z.literal('tilt'),
+    slope: z.number().min(-1.5).max(0),
+    pivot: z.number().positive(),
+    offset: z.number().optional(),
+  }),
+  z.object({
+    kind: z.literal('presence-dip'),
+    depth: z.number().min(-3).max(0),
+    offset: z.number().optional(),
+  }),
+  z.object({
+    kind: z.literal('soft-treble'),
+    corner: z.number().positive(),
+    cut: z.number().min(-3).max(0),
+    offset: z.number().optional(),
+  }),
+]);
+const customCrossover = z.object({
+  basedOn: z.string().regex(/^(calculated|blank|board:.+|template:.+)$/),
+  ways: z.array(wayCircuit).min(1).max(3),
+  target: targetProfile,
+  askOnChange: z.boolean().optional(),
+  snapshots: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string(),
+        createdAt: z.string(),
+        automatic: z.boolean().optional(),
+        ways: z.array(wayCircuit).min(1).max(3),
+        target: targetProfile,
+      }),
+    )
+    .max(5),
+});
+
 export const projectSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
@@ -132,6 +206,7 @@ export const projectSchema = z.object({
       eqBoost: z.number().min(0).max(24).optional(),
       dspEq: z.number().int().min(0).max(31).optional(),
       biamp: z.boolean().optional(),
+      custom: customCrossover.optional(),
     })
     .optional(),
   filters: z

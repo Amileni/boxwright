@@ -13,3 +13,4 @@ export * from './filters.ts';
 export * from './curves.ts';
 export * from './crossover.ts';
 export * from './passive-crossover.ts';
+export * from './netlist.ts';

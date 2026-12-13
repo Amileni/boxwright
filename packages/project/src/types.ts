@@ -1,5 +1,11 @@
 import type { Curve, Driver } from '@boxwright/drivers';
-import type { FilterFamily, LoadKind, Priority } from '@boxwright/engine';
+import type {
+  FilterFamily,
+  LoadKind,
+  NetlistBlock,
+  NetlistPart,
+  Priority,
+} from '@boxwright/engine';
 import type { Dimensions, Joinery, RadiatorFace } from '@boxwright/geometry';
 
 export type Environment = 'indoor' | 'outdoor';
@@ -152,6 +158,69 @@ export interface CrossoverPointChoice {
   order?: number;
 }
 
+/** A part of a custom crossover (CUSTOM_CROSSOVER.md, section 3.1). */
+export interface CircuitPart extends NetlistPart {
+  /** L1, C2, R3…, numbered across the speaker. */
+  label: string;
+  /** Catalogue type (section 4). */
+  type?: string;
+  /** Optimise leaves it alone. */
+  locked?: boolean;
+  /** Changed by hand (value, type or loss). */
+  edited?: boolean;
+}
+
+/** A named sub-circuit of a custom crossover: a template or a calculated cell. */
+export interface CircuitBlock extends NetlistBlock {
+  /** Template it came from. */
+  template?: string;
+  /** Its terminal nodes. */
+  terminals?: string[];
+  folded?: boolean;
+}
+
+/** One way's circuit, between the amplifier and its driver. */
+export interface WayCircuit {
+  parts: CircuitPart[];
+  blocks: CircuitBlock[];
+  /** Zero-ohm connections. */
+  wires: [string, string][];
+  /** Names the user gave inner nodes. */
+  nodeNames?: Record<string, string>;
+}
+
+/** Curve the sum of the ways aims at (CUSTOM_CROSSOVER.md, section 7). */
+export type TargetProfile = { offset?: number } & (
+  | { kind: 'flat' }
+  | { kind: 'tilt'; slope: number; pivot: number }
+  | { kind: 'presence-dip'; depth: number }
+  | { kind: 'soft-treble'; corner: number; cut: number }
+);
+
+/** A frozen crossover, to compare and restore (section 9). */
+export interface CrossoverSnapshot {
+  id: string;
+  name: string;
+  /** ISO date. */
+  createdAt: string;
+  /** Taken by Recalculate. */
+  automatic?: boolean;
+  ways: WayCircuit[];
+  target: TargetProfile;
+}
+
+/** A hand-edited passive crossover (CUSTOM_CROSSOVER.md). */
+export interface CustomCrossover {
+  /** 'calculated', 'board:<id>', 'template:<id>' or 'blank'. */
+  basedOn: string;
+  /** Main first. */
+  ways: WayCircuit[];
+  target: TargetProfile;
+  /** False after "Don't ask again for this project". */
+  askOnChange?: boolean;
+  snapshots: CrossoverSnapshot[];
+}
+
 /** Crossover between the ways, low to high (DESIGN.md, section 10.9). */
 export interface CrossoverChoice {
   mode: 'active' | 'passive';
@@ -190,6 +259,8 @@ export interface CrossoverChoice {
   biamp?: boolean;
   /** Passive: baffle step cell on the woofer. Default on. */
   baffleStep?: boolean;
+  /** Passive: the hand-edited network, instead of the calculated one. */
+  custom?: CustomCrossover;
 }
 
 export type CutMethod = 'saw' | 'table' | 'store';

@@ -5,11 +5,14 @@ import {
   designPassiveWay,
   designZobel,
   ladderResponse,
+  ladderToNetlist,
+  solveNetlist,
   parallelImpedance,
   type Complex,
   type ElementRole,
   type EqBand,
   type Ladder,
+  type WayNetlist,
   type NetPart,
   biquad,
   biquadAt,
@@ -93,6 +96,8 @@ export interface WayResult {
   dsp?: { highPass?: CrossoverFilter; lowPass?: CrossoverFilter };
   /** Passive crossover: the network of this way, its transfer and input impedance. */
   network?: Ladder;
+  /** The same network as a netlist (CUSTOM_CROSSOVER.md, section 3). */
+  netlist?: WayNetlist;
   /** Fit of the acoustic slope, RMS dB. */
   networkError?: number;
   /** Indicative price of its parts, €. */
@@ -862,6 +867,21 @@ function system(input: SystemInput): SystemResult | undefined {
       ),
     ).map((z) => abs(z));
     totalImpedance = zt;
+  }
+
+  // Every passive way is simulated through its netlist (CUSTOM_CROSSOVER.md,
+  // section 5): the same circuit as the ladder, solved by nodal analysis.
+  if (full.some((w) => w.network)) {
+    const zins: Complex[][] = [];
+    full.forEach((w, i) => {
+      if (!w.network) return;
+      const netlist = ladderToNetlist(w.network);
+      const r = solveNetlist(netlist, freq, complexZ(w.impedance, w.impedancePhase));
+      if (!r) return;
+      full[i] = { ...w, netlist, transfer: r.h, inputImpedance: r.zin.map((z) => abs(z)) };
+      zins.push(r.zin);
+    });
+    if (zins.length) totalImpedance = parallelImpedance(zins).map((z) => abs(z));
   }
 
   // Spread of the sum over two octaves around each crossover point.

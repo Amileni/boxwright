@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseDriver, type Driver } from '@boxwright/drivers';
-import { portPipeResonance } from '@boxwright/engine';
+import { ladderToNetlist, portPipeResonance } from '@boxwright/engine';
 import {
   affectedOutputs,
   computeProject,
@@ -75,6 +75,43 @@ describe('project', () => {
 
   it('rejects broken files', () => {
     expect(parseProject({ schemaVersion: 2 }).ok).toBe(false);
+  });
+
+  it('keeps a custom crossover in the file format, and rejects a broken one', () => {
+    const net = ladderToNetlist({
+      elements: [
+        { place: 'series', parts: [{ kind: 'C', value: 10e-6 }], role: 'filter' },
+        { place: 'shunt', parts: [{ kind: 'L', value: 0.5e-3 }], role: 'filter' },
+      ],
+      core: 'air',
+    });
+    const way = { ...net, parts: net.parts.map((x) => ({ ...x, label: x.id })) };
+    const custom = {
+      basedOn: 'calculated',
+      ways: [way],
+      target: { kind: 'tilt' as const, slope: -0.5, pivot: 1000 },
+      snapshots: [],
+    };
+    const p: Project = {
+      ...newProject('p1'),
+      driver: w165(),
+      crossover: { mode: 'passive', points: [], custom },
+    };
+    const r = parseProject(JSON.parse(JSON.stringify(p)));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.project.crossover?.custom).toEqual(custom);
+    const loop = structuredClone(p);
+    loop.crossover!.custom!.ways[0]!.parts[0]!.nodes = ['n1', 'n1'];
+    expect(parseProject(JSON.parse(JSON.stringify(loop))).ok).toBe(false);
+    const many = structuredClone(p);
+    many.crossover!.custom!.snapshots = Array.from({ length: 6 }, (_, i) => ({
+      id: `s${i}`,
+      name: `S${i}`,
+      createdAt: '2026-12-13T00:00:00Z',
+      ways: [way],
+      target: { kind: 'flat' as const },
+    }));
+    expect(parseProject(JSON.parse(JSON.stringify(many))).ok).toBe(false);
   });
 
   it('computes the whole chain and tracks step completion', () => {

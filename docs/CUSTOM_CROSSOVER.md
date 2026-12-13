@@ -35,45 +35,14 @@ The crossover is stored as a **netlist**, not as a ladder: parts joined at nodes
 
 - **One circuit per way** in this version. Every way's circuit has the fixed nodes `in` (amplifier +) and `gnd` (amplifier −), and its driver's two terminals `spk+` and `spk−`. A part shared between two ways (series crossovers) waits for the graphical editor.
 - **Inner nodes** are created on demand (`n1`, `n2`…) and can be renamed ("after L1").
-- **Part**: id, label (`L1`, `C1`, `R1`… numbered across the speaker), kind (L, C, R), type (section 4), value, optional loss override (coil DCR, capacitor ESR), the two nodes it joins, `locked`, `edited` (changed by hand: value, type or loss), and the block it belongs to.
+- **Part**: id, label (`L1`, `C1`, `R1`… numbered across the speaker), kind (L, C, R), type (section 4), value, optional loss override (coil DCR, capacitor ESR), the two nodes it joins, `locked`, `edited` (changed by hand: value, type or loss). Each block lists its parts.
 - **Block**: a named sub-circuit (id, name, template it came from, its terminal nodes, folded or not). Templates are inserted as blocks; calculated networks arrive already cut into blocks (high-pass, low-pass, L-pad, Zobel, baffle step, notch). A block can be unfolded to edit its parts, or **ungrouped** into free parts.
 - A block is exactly what a library will store later (a named sub-circuit with its terminals): the format does not change when libraries arrive.
 
-Sketch (TypeScript, in `packages/project/src/types.ts`):
+As implemented (phase 1):
 
-```ts
-interface CrossoverPart {
-  id: string;
-  label: string; // L1, C2, R3…
-  kind: 'L' | 'C' | 'R';
-  type: PartTypeId; // section 4
-  value: number; // H, F or Ω
-  loss?: number; // DCR or ESR override, Ω
-  nodes: [string, string];
-  locked?: boolean;
-  edited?: boolean;
-  block?: string;
-}
-interface CrossoverBlock {
-  id: string;
-  name: string;
-  template?: TemplateId;
-  terminals: string[];
-  folded?: boolean;
-}
-interface WayCircuit {
-  parts: CrossoverPart[];
-  blocks: CrossoverBlock[];
-  nodeNames?: Record<string, string>;
-}
-interface CustomCrossover {
-  basedOn: 'calculated' | `board:${string}` | `template:${string}` | 'blank';
-  ways: WayCircuit[]; // main first, like CrossoverChoice.gains
-  target: TargetProfile; // section 7
-  askOnChange?: boolean; // false after "Don't ask again for this project"
-  snapshots: CrossoverSnapshot[]; // section 9
-}
-```
+- **Engine** (`packages/engine/src/netlist.ts`): `WayNetlist` = parts (`NetlistPart`: id, kind, value, nodes, coil core, loss override), blocks (`NetlistBlock`: id, name, role, the ids of its parts) and wires (zero-ohm connections, such as `spk−` to `gnd`). `ladderToNetlist` converts today's ladders, `checkNetlist` lists the wiring problems, `solveNetlist` solves a way.
+- **Project** (`packages/project/src/types.ts`): `WayCircuit` adds the user's node names; `CircuitPart` adds label, catalogue type, `locked` and `edited`; `CircuitBlock` adds the template, the terminals and `folded`. `CustomCrossover` holds `basedOn`, the ways (main first), the target profile, `askOnChange` and the snapshots.
 
 `CrossoverChoice` gets an optional `custom?: CustomCrossover`. Without it, the crossover is automatic as today.
 
@@ -84,7 +53,7 @@ The per-way "inverted" box stays. With a custom circuit it swaps the driver's te
 ### 3.3 Compatibility [Proposal]
 
 - Projects without `custom` are unchanged: the automatic crossover is computed as today, then converted to a netlist at runtime for the simulation and the drawing. An existing project opens with exactly the same response.
-- `schemaVersion` is bumped, with a migration test. The zod schema validates the netlist: known node names, no part joining a node to itself, known types.
+- `custom` is an optional field: older files stay valid without a version bump. The zod schema validates the netlist: no part joining a node to itself, at most 5 snapshots, target settings within their ranges.
 
 ## 4. Part catalogue [Decision]
 

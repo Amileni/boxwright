@@ -454,7 +454,7 @@ The values are fitted to the **acoustic** target of the way: its level times the
 
 Outputs: one schematic and parts list per way (L1, C1, R1… numbered across the speaker; coils with their typical resistance), the polarity to wire, the impedance the amplifier sees (sum of the branches, with a warning under 3.2 Ω), a text parts list and the PDF. With RS150-8 + SB26STAC-C000-4 (models, no FRD) the 12 dB/oct sum stays within ±2 dB from 150 Hz to 15 kHz.
 
-Hand-edited networks (netlist, part catalogue, target profiles, snapshots) are specified in [CUSTOM_CROSSOVER.md](CUSTOM_CROSSOVER.md).
+The fitted ladder is then converted to a netlist (`ladderToNetlist`) and every passive way, ready-made boards included, is simulated by nodal analysis (`solveNetlist`, `packages/engine/src/netlist.ts`): the same response and impedance as the ladder solver, within 0.01 dB. Hand-edited networks (netlist, part catalogue, target profiles, snapshots) are specified in [CUSTOM_CROSSOVER.md](CUSTOM_CROSSOVER.md).
 
 ### 10.11.1 Fewer, cheaper parts
 

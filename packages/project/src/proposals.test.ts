@@ -8,7 +8,11 @@ import {
   STANDARD_CAPACITORS,
   STANDARD_INDUCTORS,
   STANDARD_RESISTORS,
+  abs,
+  c,
   eqText,
+  ladderResponse,
+  parallelImpedance,
 } from '@boxwright/engine';
 import {
   ELECTRONICS_VOLUME,
@@ -16,6 +20,7 @@ import {
   compareAmplifiers,
   wiringOptions,
   compareKits,
+  CROSSOVER_KITS,
   crossoverParts,
   speakerImpedance,
   targetImpedance,
@@ -534,6 +539,29 @@ describe('part tolerances and ready-made boards', () => {
     expect(c.every((x) => !x.kit || x.kit.ways === 2)).toBe(true);
     for (let i = 1; i < c.length; i++) expect(c[i]!.rms).toBeGreaterThanOrEqual(c[i - 1]!.rms);
     expect(c.find((x) => !x.kit)).toBeDefined();
+  });
+  it('simulates every passive network through its netlist, as the ladder did', () => {
+    // CUSTOM_CROSSOVER.md, phase 1: same response and impedance within 0.01 dB.
+    const ids = [undefined, ...CROSSOVER_KITS.filter((k) => k.ways === 2).map((k) => k.id)];
+    for (const kit of ids) {
+      const s = computeProject(build(kit)).system!;
+      const zins = s.ways.map((w) => {
+        expect(w.netlist).toBeDefined();
+        const load = w.impedance.map((m, i) => {
+          const a = (w.impedancePhase[i]! * Math.PI) / 180;
+          return c(m * Math.cos(a), m * Math.sin(a));
+        });
+        const r = ladderResponse(w.network!, s.sum.freq, load);
+        r.h.forEach((h, i) => {
+          const d = 20 * Math.log10(abs(h) / abs(w.transfer![i]!));
+          expect(Math.abs(d)).toBeLessThan(0.01);
+        });
+        return r.zin;
+      });
+      parallelImpedance(zins).forEach((z, i) => {
+        expect(Math.abs(20 * Math.log10(abs(z) / s.totalImpedance![i]!))).toBeLessThan(0.01);
+      });
+    }
   });
 });
 
