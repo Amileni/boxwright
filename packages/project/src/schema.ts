@@ -1,3 +1,4 @@
+import { PART_TYPES, type PartTypeId } from '@boxwright/engine';
 import { driverSchema } from '@boxwright/drivers';
 import { GOLDEN_RATIOS } from '@boxwright/geometry';
 import { z } from 'zod';
@@ -38,7 +39,7 @@ const wayCircuit = z.object({
           nodes: z.tuple([node, node]),
           core: z.enum(['air', 'iron']).optional(),
           loss: z.number().nonnegative().finite().optional(),
-          type: z.string().optional(),
+          type: z.enum(Object.keys(PART_TYPES) as [PartTypeId, ...PartTypeId[]]).optional(),
           locked: z.boolean().optional(),
           edited: z.boolean().optional(),
         })

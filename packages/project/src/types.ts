@@ -162,8 +162,6 @@ export interface CrossoverPointChoice {
 export interface CircuitPart extends NetlistPart {
   /** L1, C2, R3…, numbered across the speaker. */
   label: string;
-  /** Catalogue type (section 4). */
-  type?: string;
   /** Optimise leaves it alone. */
   locked?: boolean;
   /** Changed by hand (value, type or loss). */

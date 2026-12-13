@@ -1,6 +1,7 @@
-import { add, c, div, inv, mul, sub, type Complex } from './complex.ts';
-import { coilResistance, type CoilCore } from './filters.ts';
-import type { ElementRole, Ladder, NetPart, PartKind } from './passive-crossover.ts';
+import { abs, add, c, div, inv, mul, sub, type Complex } from './complex.ts';
+import type { CoilCore } from './filters.ts';
+import { defaultPartType, typeLoss, type PartKind, type PartTypeId } from './parts.ts';
+import type { ElementRole, Ladder, NetPart } from './passive-crossover.ts';
 
 /**
  * Passive crossover as a netlist (CUSTOM_CROSSOVER.md, sections 3 and 5): parts
@@ -25,8 +26,10 @@ export interface NetlistPart {
   value: number;
   /** The two nodes it joins. */
   nodes: [string, string];
-  /** Coils: core, for the default resistance. */
+  /** Coils: core, for the default type. */
   core?: CoilCore;
+  /** Catalogue type (default: `defaultPartType` for its value and core). */
+  type?: PartTypeId;
   /** Coil DCR or capacitor ESR, Ω, when not the default of its type. */
   loss?: number;
 }
@@ -47,10 +50,14 @@ export interface WayNetlist {
   wires: [string, string][];
 }
 
-/** Series loss of a part, Ω. */
+/** Catalogue type of a netlist part. */
+export const netPartType = (p: NetlistPart): PartTypeId =>
+  p.type ?? defaultPartType(p.kind, p.value, p.core ?? 'air');
+
+/** Series loss of a part (coil DCR, capacitor ESR), Ω: its own, else its type's. */
 export function partLoss(p: NetlistPart): number {
   if (p.loss !== undefined) return p.loss;
-  return p.kind === 'L' ? coilResistance(p.value, p.core ?? 'air') : 0;
+  return p.kind === 'R' ? 0 : typeLoss(netPartType(p), p.value);
 }
 
 /** Impedance of a part at ω, with its loss. */
@@ -193,7 +200,8 @@ export function solveNetlist(
   net: WayNetlist,
   freqs: number[],
   load: Complex[],
-): { h: Complex[]; zin: Complex[] } | undefined {
+  opts: { partVolts?: boolean } = {},
+): { h: Complex[]; zin: Complex[]; partVolts?: Record<string, Complex[]> } | undefined {
   if (checkNetlist(net).length) return undefined;
   const find = merge(net);
   const gnd = find(NODE_GND);
@@ -214,6 +222,8 @@ export function solveNetlist(
     n === gnd ? c(0) : n === vin ? c(1) : x[index.get(n)!]!;
   const h: Complex[] = [];
   const zin: Complex[] = [];
+  const partVolts: Record<string, Complex[]> = {};
+  if (opts.partVolts) for (const p of net.parts) partVolts[p.id] = [];
   for (let k = 0; k < freqs.length; k++) {
     const w = 2 * Math.PI * freqs[k]!;
     const a = Array.from({ length: size }, () => Array.from({ length: size }, () => c(0)));
@@ -243,8 +253,83 @@ export function solveNetlist(
       else if (nb === vin) i = add(i, mul(y, sub(c(1), volt(na, x))));
     }
     zin.push(inv(i));
+    if (opts.partVolts) {
+      for (const p of net.parts) {
+        partVolts[p.id]!.push(sub(volt(find(p.nodes[0]), x), volt(find(p.nodes[1]), x)));
+      }
+    }
   }
-  return { h, zin };
+  return { h, zin, ...(opts.partVolts ? { partVolts } : {}) };
+}
+
+/** What the amplifier puts on a way: average music voltage and its peaks. */
+export interface WayDrive {
+  /** Average music level, V RMS. */
+  vAvg: number;
+  /** Instantaneous peak, V. */
+  vPeak: number;
+}
+
+/** What a part goes through at a drive level (CUSTOM_CROSSOVER.md, section 5). */
+export interface PartStress {
+  /** Peak voltage across it, V (the worst frequency at the peak drive). */
+  voltagePeak: number;
+  /** RMS current with music, A. */
+  currentRms: number;
+  /** Peak current, A. */
+  currentPeak: number;
+  /** Average power it dissipates with music, W (its series loss for L and C). */
+  power: number;
+}
+
+/**
+ * Stress of every part of a way. Music is taken as pink noise from 20 Hz to
+ * 20 kHz at the average voltage (equal energy per octave: a worst case for a
+ * tweeter, whose band carries less in real music); peaks are a sine at the
+ * peak voltage at the worst frequency.
+ */
+export function netlistStress(
+  net: WayNetlist,
+  freqs: number[],
+  load: Complex[],
+  drive: WayDrive,
+): Record<string, PartStress> | undefined {
+  const r = solveNetlist(net, freqs, load, { partVolts: true });
+  if (!r) return undefined;
+  // Pink weights on the (log) grid: each point carries its share of octaves.
+  const band = freqs.map((f) => f >= 20 && f <= 20000);
+  const weight = freqs.map((f, i) => {
+    if (!band[i]) return 0;
+    const lo = Math.max(20, freqs[i - 1] ?? f);
+    const hi = Math.min(20000, freqs[i + 1] ?? f);
+    return Math.log(Math.max(hi, f) / Math.min(lo, f)) / 2;
+  });
+  const total = weight.reduce((a, b) => a + b, 0) || 1;
+  const out: Record<string, PartStress> = {};
+  for (const p of net.parts) {
+    const vs = r.partVolts![p.id]!;
+    let vPk = 0;
+    let iPk = 0;
+    let i2 = 0;
+    vs.forEach((v, k) => {
+      if (!band[k]) return;
+      const w = 2 * Math.PI * freqs[k]!;
+      const z = netPartZ(p, w);
+      const i = isShort(p) ? 0 : isOpen(p) ? 0 : abs(div(v, z));
+      vPk = Math.max(vPk, abs(v));
+      iPk = Math.max(iPk, i);
+      i2 += (weight[k]! / total) * i * i;
+    });
+    const iRms = Math.sqrt(i2) * drive.vAvg;
+    const loss = p.kind === 'R' ? p.value : partLoss(p);
+    out[p.id] = {
+      voltagePeak: vPk * drive.vPeak,
+      currentRms: iRms,
+      currentPeak: iPk * drive.vPeak,
+      power: iRms * iRms * loss,
+    };
+  }
+  return out;
 }
 
 /** High-pass or low-pass cell of a ladder filter element. */
@@ -284,6 +369,7 @@ export function ladderToNetlist(ladder: Ladder): WayNetlist {
       value: p.value,
       nodes: [a, b],
       ...(p.kind === 'L' ? { core: p.core ?? ladder.core } : {}),
+      ...(p.type ? { type: p.type } : {}),
     });
     return id;
   };

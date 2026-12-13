@@ -1,10 +1,10 @@
 import { abs, add, c, div, inv, mul, type Complex } from './complex.ts';
 import { filterAt, type CrossoverFilter } from './crossover.ts';
+import { PART_TYPES, defaultPartType, typeLoss, type PartKind, type PartTypeId } from './parts.ts';
 import {
   STANDARD_CAPACITORS,
   STANDARD_INDUCTORS,
   STANDARD_RESISTORS,
-  coilResistance,
   nearestStandard,
   type CoilCore,
 } from './filters.ts';
@@ -16,7 +16,7 @@ import {
  * network) follows the target slope, then snapped to stock parts.
  */
 
-export type PartKind = 'L' | 'C' | 'R';
+export type { PartKind } from './parts.ts';
 
 export interface NetPart {
   kind: PartKind;
@@ -24,6 +24,8 @@ export interface NetPart {
   value: number;
   /** Coils: core of this coil (default: the ladder's). */
   core?: CoilCore;
+  /** Catalogue type (default: `defaultPartType` for its value and core). */
+  type?: PartTypeId;
   /** Tolerance the part needs, as a fraction (0.05 = ±5 %), once checked. */
   tolerance?: number;
 }
@@ -50,10 +52,15 @@ export interface Ladder {
   core: CoilCore;
 }
 
+/** Catalogue type of a part: its own, or the default for its value and core. */
+export const typeOfPart = (p: NetPart, core: CoilCore = 'air'): PartTypeId =>
+  p.type ?? defaultPartType(p.kind, p.value, p.core ?? core);
+
 function partZ(p: NetPart, w: number, core: CoilCore): Complex {
   if (p.kind === 'R') return c(p.value);
-  if (p.kind === 'C') return c(0, -1 / (w * p.value));
-  return c(coilResistance(p.value, p.core ?? core), w * p.value);
+  const loss = typeLoss(typeOfPart(p, core), p.value);
+  if (p.kind === 'C') return c(loss, -1 / (w * p.value));
+  return c(loss, w * p.value);
 }
 
 /**
@@ -61,9 +68,7 @@ function partZ(p: NetPart, w: number, core: CoilCore): Complex {
  * resistor; film capacitor by µF; 18 AWG coil by mH, air core dearer than iron.
  */
 export function partCost(p: NetPart, core: CoilCore = 'air'): number {
-  if (p.kind === 'R') return 1;
-  if (p.kind === 'C') return 0.8 + 0.15 * p.value * 1e6;
-  return (p.core ?? core) === 'iron' ? 3 + 1.2 * p.value * 1e3 : 3 + 3.5 * p.value * 1e3;
+  return PART_TYPES[typeOfPart(p, core)].price(p.value);
 }
 
 export const ladderCost = (l: Ladder): number =>

@@ -1,4 +1,5 @@
 import {
+  amplifierPower,
   crossoverParts,
   speakerImpedance,
   portRouteText,
@@ -9,6 +10,7 @@ import {
 } from '@boxwright/project';
 import type { SheetLayout } from '@boxwright/cutting';
 import { LOAD_LABELS } from '@boxwright/engine';
+import { specialText, stressText } from './partText.ts';
 
 const mm = (m: number) => Math.round(m * 1000);
 const esc = (s: string) =>
@@ -198,15 +200,17 @@ export async function reportPdf(
     line(`Passive crossover (${sys.ways.length} ways), parts for one speaker`, 13, bold);
     if (sys.kit) line(`Ready-made board: ${sys.kit.brand} ${sys.kit.model} (${sys.kit.url})`, 10);
     const unit = { L: [1e3, 'mH'], C: [1e6, 'uF'], R: [1, 'ohm'] } as const;
-    const parts = crossoverParts(sys);
+    const parts = crossoverParts(sys, amplifierPower(project, result));
     sys.ways.forEach((w, k) => {
       line(`${w.label}${w.inverted ? ' (inverted polarity)' : ''}`, 10, bold);
       for (const p of parts.filter((x) => x.way === k)) {
         const [f, u] = unit[p.part.kind];
+        const use = stressText(p);
         line(
-          `${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u} +/-${Math.round(p.tolerance * 100)} %, ${p.spec}`,
+          `${p.ref}: ${Number((p.part.value * f).toPrecision(3))} ${u} +/-${Math.round(p.tolerance * 100)} %, ${p.spec}${use ? `; in use ${use}` : ''}${p.overload ? ` (WARNING: ${p.overload})` : ''}`,
           9,
         );
+        if (p.special) line(`   special value: ${specialText(p)}`, 9);
       }
     });
     line(

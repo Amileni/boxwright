@@ -5,7 +5,18 @@ import {
   designPassiveWay,
   designZobel,
   ladderResponse,
+  PART_TYPES,
+  isStock,
   ladderToNetlist,
+  nearestStock,
+  netlistStress,
+  stockPair,
+  typeLoss,
+  typeOfPart,
+  type PartStress,
+  type PartTypeId,
+  type StockPair,
+  type WayDrive,
   solveNetlist,
   parallelImpedance,
   type Complex,
@@ -21,7 +32,6 @@ import {
   butterworthHighPassDb,
   filterAt,
   mul,
-  coilResistance,
   coilCoreFor,
   partCost,
   ladderCost,
@@ -48,6 +58,7 @@ import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
+import type { AmpPower } from './amplifier.ts';
 import { kitById, kitLadder, kitLoad, kitPad, type CrossoverKit } from './kits.ts';
 import type {
   CrossoverChoice,
@@ -1149,44 +1160,91 @@ export interface CrossoverPart {
   way: number;
   part: NetPart;
   role: ElementRole;
+  /** Catalogue type (CUSTOM_CROSSOVER.md, section 4). */
+  type: PartTypeId;
   spec: string;
+  /** Coil DCR or capacitor ESR, Ω. */
+  loss: number;
   /** Indicative price, €. */
   price: number;
   /** Tolerance the part needs (0.05 = ±5 %). */
   tolerance: number;
+  /** Not a stock value of its type: the nearest one, and a closer pair when there is one. */
+  special?: { nearest: number; pair?: StockPair };
+  /** At the target level (CUSTOM_CROSSOVER.md, section 5), when the drive is known. */
+  stress?: PartStress;
+  /** The stress exceeds the part's rating. */
+  overload?: string;
+}
+
+/**
+ * What the amplifier puts on each way at the target level: the average voltage
+ * of the channel driving it (DESIGN.md, section 10.17) and its peaks, a sine at
+ * the peak power.
+ */
+export function wayDrives(sys: SystemResult, amp: AmpPower | undefined): (WayDrive | undefined)[] {
+  return sys.ways.map((_, i) => {
+    const c = sys.channels.findIndex((ch) => ch.ways.includes(i));
+    const ch = amp?.channels[c];
+    if (!ch || !amp) return undefined;
+    return { vAvg: ch.voltage, vPeak: ch.voltage * 10 ** (amp.headroom / 20) * Math.SQRT2 };
+  });
 }
 
 /** Parts list of a passive crossover, numbered from the woofer up (one speaker). */
-export function crossoverParts(sys: SystemResult): CrossoverPart[] {
+export function crossoverParts(sys: SystemResult, amp?: AmpPower): CrossoverPart[] {
   // A ready-made board is bought whole: only the parts added to it (L-pads) are listed.
   const added = (role: ElementRole) => !sys.kit || role === 'pad';
   const count: Record<string, number> = { L: 0, C: 0, R: 0 };
+  const drives = wayDrives(sys, amp);
   const out: CrossoverPart[] = [];
   sys.ways.forEach((w, k) => {
+    const stress =
+      w.netlist && drives[k]
+        ? netlistStress(
+            w.netlist,
+            sys.sum.freq,
+            complexZ(w.impedance, w.impedancePhase),
+            drives[k]!,
+          )
+        : undefined;
+    // Netlist ids follow the ladder, numbered by kind within the way.
+    const inWay: Record<string, number> = { L: 0, C: 0, R: 0 };
     for (const e of w.network?.elements ?? []) {
-      if (!added(e.role)) continue;
       for (const p of e.parts) {
+        const id = `${p.kind}${++inWay[p.kind]!}`;
+        if (!added(e.role)) continue;
         count[p.kind]!++;
         const core = p.core ?? w.network?.core ?? 'air';
-        let spec: string;
-        if (p.kind === 'L') {
-          spec = `${core === 'air' ? 'Air-core' : 'Iron-core'} coil, 18 AWG (about ${coilResistance(p.value, core).toFixed(2)} Ω DC)`;
-        } else if (p.kind === 'C') {
-          spec =
-            w.id === 'tweeter'
-              ? 'Film capacitor (MKP), 100 V or more'
-              : 'Film capacitor (MKT or MKP), 100 V or more';
-        } else {
-          spec = e.role === 'pad' ? '10 W cement resistor (level)' : '10 W cement resistor';
+        const type = typeOfPart(p, core);
+        const t = PART_TYPES[type];
+        const loss = typeLoss(type, p.value);
+        let spec = t.label;
+        if (p.kind === 'L') spec += ` (about ${loss.toFixed(2)} Ω DC)`;
+        else if (p.kind === 'C') spec += `, ${t.volts} V or more`;
+        else if (e.role === 'pad') spec += ' (level)';
+        const st = stress?.[id];
+        let overload: string | undefined;
+        if (st && t.watts && st.power > t.watts) {
+          overload = `dissipates about ${st.power.toFixed(1)} W, more than its ${t.watts} W`;
+        } else if (st && t.volts && st.voltagePeak > t.volts) {
+          overload = `sees ${st.voltagePeak.toFixed(0)} V peaks, more than its ${t.volts} V`;
         }
+        const nearest = nearestStock(type, p.value);
+        const pair = isStock(type, p.value) ? undefined : stockPair(type, p.value);
         out.push({
           ref: `${p.kind}${count[p.kind]}`,
           way: k,
           part: p,
           role: e.role,
+          type,
           spec,
+          loss,
           price: partCost(p, core),
           tolerance: p.tolerance ?? 0.05,
+          ...(isStock(type, p.value) ? {} : { special: { nearest, ...(pair ? { pair } : {}) } }),
+          ...(st ? { stress: st } : {}),
+          ...(overload ? { overload } : {}),
         });
       }
     }

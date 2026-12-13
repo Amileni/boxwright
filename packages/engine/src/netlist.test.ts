@@ -69,7 +69,7 @@ describe('netlist solver', () => {
     const C = 10e-6;
     const fc = 1 / (2 * Math.PI * 8 * C);
     const net: WayNetlist = {
-      parts: [{ id: 'C1', kind: 'C', value: C, nodes: ['in', 'spk+'] }],
+      parts: [{ id: 'C1', kind: 'C', value: C, nodes: ['in', 'spk+'], loss: 0 }],
       blocks: [],
       wires: [['spk-', 'gnd']],
     };

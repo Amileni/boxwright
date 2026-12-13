@@ -61,16 +61,28 @@ Each part has a type, with its own stock values and losses. The catalogue is bui
 
 | Family | Types | Stock values | Simulated losses | Default in templates |
 |---|---|---|---|---|
-| **Coil** | air core 18 AWG, air core 15 AWG, iron (I-core), laminated core | 0.1–10 mH (E12); iron and laminated from about 0.5 mH | DCR from type and value, editable | air 18 AWG; iron above 1.5 mH in series with the woofer |
+| **Coil** | air core 18 AWG, air core 15 AWG, iron (I-core), laminated core | 0.1–10 mH (E12 and the usual round steps: 0.2, 0.25, 0.3… mH); iron and laminated from 0.47 mH | DCR from type and value, editable | air 18 AWG; iron above 1.5 mH in series with the woofer |
 | **Capacitor** | polypropylene (MKP), polyester (MKT), bipolar electrolytic | MKP 1–47 µF, MKT 0.1–10 µF, electrolytic 10–330 µF (E12) | fixed ESR per type, editable | MKP up to 33 µF, electrolytic above |
 | **Resistor** | cement 5 W, cement 10 W, metal film | 0.47–100 Ω (E24) | none; dissipated power checked | cement 10 W |
 
-[Proposal] for the defaults to calibrate in phase 2:
+Defaults, as implemented (`packages/engine/src/parts.ts`):
 
-- **DCR**: the √L rule of DESIGN.md section 7 per wire gauge and core (air 18 AWG 0.6 Ω at 1 mH, air 15 AWG 0.3 Ω, iron 0.3 Ω, laminated 0.2 Ω), checked against two retailers' tables.
-- **ESR**: MKP 0.01 Ω, MKT 0.05 Ω, electrolytic 0.3 Ω.
-- **Ratings**: capacitors 100 V (MKP, MKT) and 63 V (electrolytic); resistors 5 W or 10 W; metal film 0.6 W.
-- **Prices**: those of DESIGN.md section 10.11.1, per type.
+- **DCR** = k · (L / 1 mH)^a, fitted on Jantzen retail tables (HifiCollective, Parts Express):
+
+  | Type | k, Ω | a | Basis |
+  |---|---|---|---|
+  | Air core 18 AWG | 0.50 | 0.59 | 0.10 mH 0.13 Ω, 0.95 mH 0.48 Ω, 12 mH 2.05 Ω, 16 mH 2.7 Ω: within 5 % |
+  | Air core 15 AWG | 0.28 | 0.59 | 18 AWG scaled by the wire diameter^−1.7 |
+  | Iron core 18 AWG | 0.22 | 0.6 | 21 AWG (14 values, k 0.40) and 24 AWG (16 values, k 0.72), scaled the same way |
+  | Laminated core | 0.15 | 0.6 | estimate (fewer turns than an iron rod) |
+
+  The exponent −1.7 comes from the same tables: 26 → 18 AWG air core and 24 → 21 AWG iron core both scale as the diameter^−1.7 (the coil grows with its wire).
+- **ESR**: MKP 0.01 Ω, MKT 0.05 Ω, electrolytic 0.3 Ω (estimates).
+- **Ratings**: MKP and MKT 100 V, electrolytic 63 V; cement resistors 5 or 10 W, metal film 0.6 W.
+- **Default types**: a coil takes the core asked for (the crossover's coil setting, or iron from 1 mH in the cost goal), but stays on air below 0.47 mH, where iron cores are not sold. Capacitors: MKT under 1 µF, MKP up to 33 µF, electrolytic above. Resistors: 10 W cement, metal film above 100 Ω.
+- **Prices**: those of DESIGN.md section 10.11.1, and per type for the others (15 AWG coil 5 € + 6 €/mH, laminated 5 € + 2 €/mH, MKT 0.4 € + 0.1 €/µF, electrolytic 1 € + 0.01 €/µF, 5 W cement 0.6 €, metal film 0.3 €).
+
+Every value the calculated networks use (precision and cost stock) is a stock value of its default type, so a calculated crossover never shows a special value. The calculated networks are fitted with these losses (the ladder and the netlist share them).
 
 **Values that make sense.**
 
@@ -82,12 +94,12 @@ Each part has a type, with its own stock values and losses. The catalogue is bui
 - Each way's circuit is solved at every frequency by **modified nodal analysis** (complex admittance matrix, `gnd` as reference, 1 V on `in`). The driver is a two-terminal complex impedance (ZMA, or the model in its box, as today). The way's transfer is `V(spk+) − V(spk−)`; its input impedance is `1 / I(in)`.
 - The speaker's impedance is the parallel of the ways' input impedances. This holds while no part is shared between ways.
 - Coils carry their DCR, capacitors their ESR. Parts are otherwise ideal.
-- **Every part's stress** is given at the project's amplifier power (DESIGN.md section 10.17), with music crest factor as there:
+- **Every part's stress** is given at the project's target level (DESIGN.md section 10.17), with the same music peaks:
   - resistors: dissipated power against their rating;
   - capacitors: peak voltage against their rating;
   - coils: current.
 
-  A warning is shown on the part when a limit is exceeded.
+  Music is pink noise from 20 Hz to 20 kHz at the channel's average voltage (equal energy per octave, a worst case for a tweeter); the peaks are a sine at the peak power (10 dB above the average, 6 dB for party music) at the worst frequency. A warning is shown on the part, and in the Notes menu, when a resistor dissipates more than its rating or a capacitor sees peaks above its voltage. Coils show their current (no rating).
 - **Invalid circuits** suspend that way's simulation and mark the offending lines:
   - floating node;
   - driver not connected;

@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { FAMILY_LABELS, FAMILY_ORDERS, type EqBand, type FilterFamily } from '@boxwright/engine';
+import {
+  FAMILY_LABELS,
+  FAMILY_ORDERS,
+  PART_TYPES,
+  type EqBand,
+  type FilterFamily,
+} from '@boxwright/engine';
 import {
   CROSSOVER_KITS,
   compareKits,
@@ -11,6 +17,7 @@ import {
   crossoverParts,
   pairScore,
   type CrossoverChoice,
+  type CrossoverPart,
   type Project,
   type ProjectResult,
   type SystemResult,
@@ -21,6 +28,7 @@ import { download, fileBase } from '../lib/exports.ts';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
 import { DspOutputs, Wiring, WiringOptions, outputOf } from './DspSetup.tsx';
 import { fmt, hz } from '../lib/format.ts';
+import { PART_UNIT, specialText, stressText } from '../lib/partText.ts';
 import { material } from '../lib/materials.ts';
 import { useApp } from '../lib/store.ts';
 
@@ -28,8 +36,6 @@ const FAMILIES = Object.keys(FAMILY_LABELS) as FilterFamily[];
 
 const filterText = (f: { family: FilterFamily; order: number; freq: number }) =>
   `${FAMILY_LABELS[f.family]} ${f.order * 6} dB/oct at ${Math.round(f.freq)} Hz`;
-
-const PART_UNIT = { L: 'mH', C: 'uF', R: 'ohm' } as const;
 
 const euros = (x: number) => `${Math.round(x)} €`;
 
@@ -96,7 +102,7 @@ function crossoverBody(project: Project, sys: SystemResult): string {
       lines.push(`${w.label}${w.inverted ? ' (wire the driver with inverted polarity)' : ''}`);
       for (const p of parts.filter((x) => x.way === k)) {
         lines.push(
-          `  ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)} ${tol(p.tolerance)}, ${p.spec}`,
+          `  ${p.ref}: ${fmt(p.part.value, PART_UNIT[p.part.kind], 3)} ${tol(p.tolerance)}, ${p.spec}${p.special ? ` (special value: ${specialText(p)})` : ''}`,
         );
       }
       lines.push('');
@@ -180,9 +186,9 @@ export function CrossoverPanel({
 
   const n = sys.ways.length;
   const passive = choice.mode === 'passive';
-  const parts = passive ? crossoverParts(sys) : [];
-  const speakers = project.build?.speakers ?? 2;
   const amp = amplifierPower(project, result);
+  const parts = passive ? crossoverParts(sys, amp) : [];
+  const speakers = project.build?.speakers ?? 2;
   const setDrive = (d: Drive) =>
     set((c) => {
       const was = c.mode;
@@ -638,17 +644,13 @@ interface PartGroup {
   tolerance: number;
 }
 
-/**
- * Identical parts grouped: same kind and value, same coil core. Capacitors take
- * the stricter type when one of them must be MKP; level resistors are ordinary
- * resistors.
- */
-export function groupParts(parts: ReturnType<typeof crossoverParts>): PartGroup[] {
+/** Identical parts grouped: same type and value (a level resistor is an ordinary resistor). */
+export function groupParts(parts: CrossoverPart[]): PartGroup[] {
   const groups = new Map<string, PartGroup>();
   for (const p of parts) {
-    const core = p.part.kind === 'L' ? (p.part.core ?? 'air') : '';
-    const key = `${p.part.kind}|${p.part.value}|${core}`;
-    const spec = p.part.kind === 'R' ? '10 W cement resistor' : p.spec;
+    const key = `${p.type}|${p.part.value}`;
+    const t = PART_TYPES[p.type];
+    const spec = p.part.kind === 'C' ? `${t.label}, ${t.volts} V or more` : t.label;
     const g = groups.get(key);
     if (!g) {
       groups.set(key, {
@@ -663,7 +665,6 @@ export function groupParts(parts: ReturnType<typeof crossoverParts>): PartGroup[
     } else {
       g.refs.push(p.ref);
       g.tolerance = Math.min(g.tolerance, p.tolerance);
-      if (p.part.kind === 'C' && p.spec.includes('(MKP)')) g.spec = p.spec;
     }
   }
   const order = { L: 0, C: 1, R: 2 };
@@ -712,6 +713,7 @@ function PartsList({
               <th scope="col">Value</th>
               <th scope="col">Tolerance</th>
               <th scope="col">Part</th>
+              <th scope="col">In use</th>
               <th scope="col">Way</th>
               <th scope="col">Price</th>
             </tr>
@@ -720,9 +722,21 @@ function PartsList({
             {parts.map((p) => (
               <tr key={p.ref}>
                 <th scope="row">{p.ref}</th>
-                <td>{fmt(p.part.value, PART_UNIT[p.part.kind], 2)}</td>
+                <td>
+                  {fmt(p.part.value, PART_UNIT[p.part.kind], 2)}
+                  {p.special && (
+                    <span className="muted small" title={specialText(p)}>
+                      {' '}
+                      special
+                    </span>
+                  )}
+                </td>
                 <td>{tol(p.tolerance)}</td>
                 <td>{p.spec}</td>
+                <td className={p.overload ? 'check-warn' : undefined} title={p.overload}>
+                  {stressText(p)}
+                  {p.overload ? ' ⚠' : ''}
+                </td>
                 <td>{sys.ways[p.way]!.label.split(':')[0]}</td>
                 <td>{euros(p.price)}</td>
               </tr>
@@ -730,7 +744,7 @@ function PartsList({
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row" colSpan={5}>
+              <th scope="row" colSpan={6}>
                 {parts.length} parts per speaker
               </th>
               <td>{euros(total)}</td>

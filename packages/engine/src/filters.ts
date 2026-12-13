@@ -1,3 +1,4 @@
+import { typeLoss } from './parts.ts';
 import { add, c, div, inv, mul, abs, arg, type Complex } from './complex.ts';
 
 /**
@@ -384,7 +385,7 @@ export type CoilCore = 'air' | 'iron';
  * grows with √L). Air core ≈ 0.6 Ω at 1 mH, iron (I-core) ≈ 0.3 Ω.
  */
 export function coilResistance(l: number, core: CoilCore): number {
-  return (core === 'air' ? 0.6 : 0.3) * Math.sqrt(l / 1e-3);
+  return typeLoss(core === 'air' ? 'air-18' : 'iron', l);
 }
 
 export interface PassiveNetwork {

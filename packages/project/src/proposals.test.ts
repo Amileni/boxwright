@@ -540,6 +540,22 @@ describe('part tolerances and ready-made boards', () => {
     for (let i = 1; i < c.length; i++) expect(c[i]!.rms).toBeGreaterThanOrEqual(c[i - 1]!.rms);
     expect(c.find((x) => !x.kit)).toBeDefined();
   });
+  it('gives every part its type, losses and stress at the target level', () => {
+    const p = build();
+    const r = computeProject(p);
+    const parts = crossoverParts(r.system!, amplifierPower(p, r));
+    for (const x of parts) {
+      expect(x.special).toBeUndefined();
+      expect(x.stress).toBeDefined();
+      if (x.part.kind === 'L') expect(x.loss).toBeGreaterThan(0);
+      if (x.part.kind === 'C') expect(x.stress!.voltagePeak).toBeGreaterThan(0);
+    }
+    // A woofer coil carries most of the current; nothing is overloaded at 92 dB.
+    const coil = parts.find((x) => x.way === 0 && x.part.kind === 'L')!;
+    expect(coil.stress!.currentRms).toBeGreaterThan(0.1);
+    expect(parts.some((x) => x.overload)).toBe(false);
+  });
+
   it('simulates every passive network through its netlist, as the ladder did', () => {
     // CUSTOM_CROSSOVER.md, phase 1: same response and impedance within 0.01 dB.
     const ids = [undefined, ...CROSSOVER_KITS.filter((k) => k.ways === 2).map((k) => k.id)];

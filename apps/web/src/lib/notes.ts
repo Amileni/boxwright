@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import {
   amplifierPower,
+  crossoverParts,
   formatOf,
   speakerImpedance,
   targetImpedance,
@@ -85,8 +86,19 @@ export function useProjectNotes(project: Project, result: ProjectResult): StepNo
         );
       }
     }
-    for (const n of amplifierPower(project, result)?.notes ?? []) {
-      add('filters', n.level, n.message);
+    const amp = amplifierPower(project, result);
+    for (const n of amp?.notes ?? []) add('filters', n.level, n.message);
+    // Crossover parts pushed past their rating at the target level.
+    if (sys?.ways.some((w) => w.network)) {
+      for (const p of crossoverParts(sys, amp)) {
+        if (p.overload) {
+          add(
+            'filters',
+            'warning',
+            `${p.ref} (${p.spec}) ${p.overload} at the target level: take a part rated higher.`,
+          );
+        }
+      }
     }
     const load = result.selected?.load;
     if (load?.kind === 'vented' || load?.kind === 'passive-radiator') {
