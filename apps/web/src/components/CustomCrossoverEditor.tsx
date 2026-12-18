@@ -12,6 +12,9 @@ import {
   type PartTypeId,
 } from '@boxwright/engine';
 import {
+  MATCH_LIMIT,
+  PROFILE_DEFAULTS,
+  PROFILE_LABELS,
   TEMPLATES,
   WAY_LABELS,
   addNode,
@@ -19,8 +22,11 @@ import {
   addPart,
   addWire,
   circuitNodes,
+  customBasis,
+  customMismatch,
   insertTemplate,
   nodeLabel,
+  optimiseCustom,
   removeBlock,
   removePart,
   removeWire,
@@ -35,6 +41,9 @@ import {
   type CrossoverPart,
   type CustomCrossover,
   type CustomStart,
+  type Project,
+  type ProjectResult,
+  type TargetProfile,
   type PartChange,
   type SystemResult,
   type TemplateId,
@@ -42,6 +51,7 @@ import {
 } from '@boxwright/project';
 import { UNITS, fromSI, toSI, type UnitId } from '@boxwright/units';
 import { CrossoverSchematic } from './CrossoverSchematic.tsx';
+import { ChangeChoices, useResolveChange } from './CustomChanges.tsx';
 import { PART_UNIT, stressText } from '../lib/partText.ts';
 
 /**
@@ -58,12 +68,15 @@ function UnitInput({
   unit,
   placeholder,
   label,
+  signed,
   onChange,
 }: {
   value: number | undefined;
   unit: UnitId;
   placeholder?: string | undefined;
   label: string;
+  /** Negative values allowed (levels). */
+  signed?: boolean;
   onChange: (si: number | undefined) => void;
 }) {
   const shown = value === undefined ? '' : String(Number(fromSI(value, unit).toPrecision(4)));
@@ -84,7 +97,7 @@ function UnitInput({
         type="number"
         inputMode="decimal"
         step="any"
-        min={0}
+        min={signed ? undefined : 0}
         aria-label={label}
         value={text}
         placeholder={placeholder}
@@ -92,7 +105,7 @@ function UnitInput({
           setText(e.target.value);
           const n = Number(e.target.value);
           if (e.target.value === '') onChange(undefined);
-          else if (Number.isFinite(n) && n >= 0) onChange(toSI(n, unit));
+          else if (Number.isFinite(n) && (signed || n >= 0)) onChange(toSI(n, unit));
         }}
       />
       <span className="unit">{UNITS[unit].symbol}</span>
@@ -151,12 +164,16 @@ export function CustomStartCard({
 }
 
 export function CustomCrossoverEditor({
+  project,
+  result,
   sys,
   parts,
   custom,
   onChange,
   onLeave,
 }: {
+  project: Project;
+  result: ProjectResult;
   sys: SystemResult;
   parts: CrossoverPart[];
   custom: CustomCrossover;
@@ -168,11 +185,12 @@ export function CustomCrossoverEditor({
   const [future, setFuture] = useState<CustomCrossover[]>([]);
   const [hover, setHover] = useState<{ way: number; id: string }>();
 
-  const commit = (ways: WayCircuit[]) => {
+  const commitCustom = (next: CustomCrossover) => {
     setPast((p) => [...p, custom].slice(-100));
     setFuture([]);
-    onChange({ ...custom, ways });
+    onChange(next);
   };
+  const commit = (ways: WayCircuit[]) => commitCustom({ ...custom, ways });
   const undo = () => {
     const prev = past.at(-1);
     if (!prev) return;
@@ -242,6 +260,13 @@ export function CustomCrossoverEditor({
         </div>
         <CrossoverSchematic sys={sys} parts={parts} highlight={highlight} />
       </section>
+      <TargetCard
+        project={project}
+        result={result}
+        sys={sys}
+        custom={custom}
+        onChange={commitCustom}
+      />
       {sys.ways.map((w, k) => (
         <WayEditor
           key={w.id}
@@ -733,5 +758,176 @@ function NodeNames({
         ))}
       </div>
     </details>
+  );
+}
+
+const PROFILE_KINDS = Object.keys(PROFILE_LABELS) as TargetProfile['kind'][];
+
+/** Target profile, Optimise, Recalculate (sections 7 and 8). */
+function TargetCard({
+  project,
+  result,
+  sys,
+  custom,
+  onChange,
+}: {
+  project: Project;
+  result: ProjectResult;
+  sys: SystemResult;
+  custom: CustomCrossover;
+  onChange: (c: CustomCrossover) => void;
+}) {
+  const [busy, setBusy] = useState<string>();
+  const [message, setMessage] = useState<string>();
+  const resolve = useResolveChange(project, result);
+  const t = custom.target;
+  const setTarget = (next: TargetProfile) => onChange({ ...custom, target: next });
+  const num = (
+    label: string,
+    value: number,
+    unit: UnitId,
+    min: number,
+    max: number,
+    apply: (v: number) => TargetProfile,
+  ) => (
+    <label className="small">
+      {label}
+      <UnitInput
+        label={label}
+        value={value}
+        unit={unit}
+        signed={min < 0}
+        onChange={(v) => {
+          if (v === undefined || v < min || v > max) return;
+          setTarget(apply(v));
+        }}
+      />
+    </label>
+  );
+  const later = (name: string, f: () => void) => {
+    setBusy(name);
+    setMessage(undefined);
+    // Let the button show its state before the computation.
+    setTimeout(() => {
+      f();
+      setBusy(undefined);
+    }, 20);
+  };
+  const drift = customMismatch(sys);
+  const locked = custom.ways.flatMap((w) => w.parts).filter((p) => p.locked).length;
+
+  return (
+    <section className="card">
+      <h3>Target</h3>
+      <div className="custom-target">
+        <label className="small">
+          Profile
+          <select
+            value={t.kind}
+            onChange={(e) => {
+              const kind = e.target.value as TargetProfile['kind'];
+              setTarget({
+                ...PROFILE_DEFAULTS[kind],
+                ...(t.offset !== undefined ? { offset: t.offset } : {}),
+              });
+            }}
+          >
+            {PROFILE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {PROFILE_LABELS[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {t.kind === 'tilt' && (
+          <>
+            {num('Slope (dB/oct)', t.slope, 'dB', -1.5, 0, (v) => ({ ...t, slope: v }))}
+            {num('From', t.pivot, 'Hz', 100, 10000, (v) => ({ ...t, pivot: v }))}
+          </>
+        )}
+        {t.kind === 'presence-dip' &&
+          num('Depth at 3 kHz', t.depth, 'dB', -3, 0, (v) => ({ ...t, depth: v }))}
+        {t.kind === 'soft-treble' && (
+          <>
+            {num('Above', t.corner, 'Hz', 2000, 16000, (v) => ({ ...t, corner: v }))}
+            {num('Cut', t.cut, 'dB', -3, 0, (v) => ({ ...t, cut: v }))}
+          </>
+        )}
+        {num('Level offset', t.offset ?? 0, 'dB', -10, 10, (v) => ({ ...t, offset: v }))}
+      </div>
+      <p className="small muted">
+        Drawn dotted on the response chart. The level stays the automatic one (the least sensitive
+        driver), moved by the offset.
+      </p>
+      <div className="custom-add">
+        <button
+          type="button"
+          className="button primary"
+          disabled={!!busy}
+          onClick={() =>
+            later('optimise', () => {
+              const r = optimiseCustom(project, sys, custom);
+              if (!r.moved) {
+                setMessage(
+                  `Nothing better found: the circuit stays (±${r.before.toFixed(2)} dB RMS).`,
+                );
+                return;
+              }
+              onChange({ ...custom, ways: r.ways });
+              setMessage(
+                `${r.moved} part${r.moved > 1 ? 's' : ''} moved, every value in stock: ${r.before.toFixed(2)} → ${r.after.toFixed(2)} dB RMS from the target (200 Hz – 15 kHz).`,
+              );
+            })
+          }
+        >
+          {busy === 'optimise' ? 'Optimising…' : 'Optimise'}
+        </button>
+        <button
+          type="button"
+          className="button"
+          disabled={!!busy}
+          onClick={() => {
+            if (
+              !window.confirm(
+                'Replace the circuit by the network Boxwright calculates for this target? The current circuit is kept as a "Before recalculation" snapshot.',
+              )
+            )
+              return;
+            later('recalculate', () => resolve('everything'));
+          }}
+        >
+          {busy === 'recalculate' ? 'Recalculating…' : 'Recalculate'}
+        </button>
+        <span className="small muted">
+          Optimise moves the values of the unlocked parts{locked ? ` (${locked} locked)` : ''},
+          keeping the circuit and the types; Recalculate starts again from the calculated network.
+        </span>
+      </div>
+      {message && <p className="small">{message}</p>}
+      {drift > MATCH_LIMIT && (
+        <div className="custom-drift">
+          <p className="small check-warn">
+            ⚠ The sum is up to {drift.toFixed(1)} dB off the target between 200 Hz and 15 kHz.
+          </p>
+          <ChangeChoices busy={!!busy} onChoose={(c) => later(c, () => resolve(c))} />
+        </div>
+      )}
+      <label className="small">
+        <input
+          type="checkbox"
+          checked={custom.askOnChange !== false}
+          onChange={(e) => {
+            const { askOnChange: _a, ...rest } = custom;
+            // Asking again starts from the project as it is now.
+            onChange(
+              e.target.checked
+                ? { ...rest, basis: customBasis(project) }
+                : { ...rest, askOnChange: false },
+            );
+          }}
+        />{' '}
+        Ask what to do with this circuit when the drivers, crossover points, load or target change
+      </label>
+    </section>
   );
 }

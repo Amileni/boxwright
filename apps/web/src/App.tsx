@@ -3,6 +3,7 @@ import { STEPS, computeProject, type StepId } from '@boxwright/project';
 import { ChartsPanel } from './components/ChartsPanel.tsx';
 import { InfluenceHint } from './components/influence.tsx';
 import { NotesMenu } from './components/NotesMenu.tsx';
+import { CustomChangeDialog } from './components/CustomChanges.tsx';
 import { ProjectMenu } from './components/ProjectMenu.tsx';
 import { StepNav } from './components/StepNav.tsx';
 import { ThemeToggle } from './components/ThemeToggle.tsx';
@@ -86,6 +87,7 @@ export function App() {
       </header>
 
       <StepNav active={active.id} project={project} result={result} onSelect={setStep} />
+      <CustomChangeDialog project={project} result={result} />
 
       <main className="workspace">
         <section className="step-panel" aria-labelledby="step-heading">

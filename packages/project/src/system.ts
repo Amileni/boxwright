@@ -60,7 +60,7 @@ import { analyseDriver, type DriverState } from './compute.ts';
 import { pairScore } from './pairing.ts';
 import { COMPENSATION, baffleStep } from './filters.ts';
 import { targetImpedance } from './impedance.ts';
-import { blankCircuit } from './custom-crossover.ts';
+import { blankCircuit, targetProfileDb } from './custom-crossover.ts';
 import type { AmpPower } from './amplifier.ts';
 import { kitById, kitLadder, kitLoad, kitPad, type CrossoverKit } from './kits.ts';
 import type {
@@ -381,7 +381,46 @@ function wayResponse(
 }
 
 /** Driver impedance as complex numbers. */
-const complexZ = (mag: number[], deg: number[]): Complex[] =>
+/** A way as the sum takes it. Passive: the network replaces the filters. Active: filters, plus the EQ. */
+function wayToSignal(w: WayResult, listenY: number, transfer?: Complex[]) {
+  const t = transfer ?? w.transfer;
+  return {
+    db: w.db,
+    phase: w.phase,
+    ...(t ? { transfer: t } : {}),
+    ...(w.network || w.netlist
+      ? {
+          ...(w.dsp?.highPass ? { highPass: w.dsp.highPass } : {}),
+          ...(w.dsp?.lowPass ? { lowPass: w.dsp.lowPass } : {}),
+        }
+      : {
+          ...(w.highPass ? { highPass: w.highPass } : {}),
+          ...(w.lowPass ? { lowPass: w.lowPass } : {}),
+        }),
+    gain: w.gain,
+    inverted: w.inverted,
+    delay: w.delay,
+    position: { x: 0, y: w.position.y - listenY, z: w.offset },
+  };
+}
+
+/**
+ * The sum of a computed speaker with other network transfers (one per way,
+ * on the frequencies `idx` of the system grid): what Optimise evaluates.
+ */
+export function sumWithTransfers(sys: SystemResult, transfers: Complex[][], idx?: number[]) {
+  const listenY = sys.ways.at(-1)!.position.y;
+  const pick = <T>(a: T[]) => (idx ? idx.map((i) => a[i]!) : a);
+  return sumWays(
+    pick(sys.sum.freq),
+    sys.ways.map((w, k) =>
+      wayToSignal({ ...w, db: pick(w.db), phase: pick(w.phase) }, listenY, transfers[k]),
+    ),
+    sys.distance,
+  );
+}
+
+export const complexZ = (mag: number[], deg: number[]): Complex[] =>
   mag.map((m, i) =>
     c(m * Math.cos((deg[i]! * Math.PI) / 180), m * Math.sin((deg[i]! * Math.PI) / 180)),
   );
@@ -583,6 +622,11 @@ function system(input: SystemInput): SystemResult | undefined {
     edgeRadius: input.edgeRadius,
   });
   const stepPart = baffleStep(freq, mainBaffle).map((s) => (1 - k) * s);
+  // Custom passive crossover: the target profile and level offset the user
+  // chose shape what the sum aims at (CUSTOM_CROSSOVER.md, section 7).
+  const profile = passive && !biamp ? choice.custom?.target : undefined;
+  const profileDb = profile ? targetProfileDb(profile, freq) : freq.map(() => 0);
+  const shapePart = stepPart.map((s, i) => s + profileDb[i]!);
 
   // Level reference. Active: the woofer just below the first point; the DSP
   // lifts the bass to it. Passive: a network can only take level away, so the
@@ -600,7 +644,7 @@ function system(input: SystemInput): SystemResult | undefined {
     input.mainF3 ? butterworthHighPassDb(f, input.mainF3, input.mainOrder ?? 2) : 0;
   // The expected sum: flat at the reference, the share of the baffle step the
   // placement leaves in, and the box roll-off.
-  const expected = freq.map((f, i) => ref + stepPart[i]! + lowEnd(f));
+  const expected = freq.map((f, i) => ref + shapePart[i]! + lowEnd(f));
   const listenY = ways.at(-1)!.position.y;
   const autoGains: number[] = [];
   const full: WayResult[] = ways.map((w, i) => {
@@ -622,26 +666,7 @@ function system(input: SystemInput): SystemResult | undefined {
   });
 
   const distance = choice.distance ?? 2;
-  const signals = (ws: WayResult[]) =>
-    ws.map((w) => ({
-      db: w.db,
-      phase: w.phase,
-      // Passive: the network replaces the filters. Active: filters, plus the EQ.
-      ...(w.transfer ? { transfer: w.transfer } : {}),
-      ...(w.network || w.netlist
-        ? {
-            ...(w.dsp?.highPass ? { highPass: w.dsp.highPass } : {}),
-            ...(w.dsp?.lowPass ? { lowPass: w.dsp.lowPass } : {}),
-          }
-        : {
-            ...(w.highPass ? { highPass: w.highPass } : {}),
-            ...(w.lowPass ? { lowPass: w.lowPass } : {}),
-          }),
-      gain: w.gain,
-      inverted: w.inverted,
-      delay: w.delay,
-      position: { x: 0, y: w.position.y - listenY, z: w.offset },
-    }));
+  const signals = (ws: WayResult[]) => ws.map((w) => wayToSignal(w, listenY));
 
   // Active: each DSP output gets parametric EQ bands fitted to what its way
   // should give: the expected curve through its crossover filters, at its
@@ -694,7 +719,9 @@ function system(input: SystemInput): SystemResult | undefined {
 
   let totalImpedance: number[] | undefined;
   // A hand-edited network replaces the calculated one (CUSTOM_CROSSOVER.md).
-  const custom = passive && !biamp ? choice.custom : undefined;
+  // A circuit without ways is the calculated network with the custom target
+  // (Recalculate asks for it).
+  const custom = passive && !biamp && choice.custom?.ways.length ? choice.custom : undefined;
   if (custom) {
     const zins: Complex[][] = [];
     full.forEach((w, i) => {
@@ -757,7 +784,7 @@ function system(input: SystemInput): SystemResult | undefined {
           freqs: freq,
           driverDb: w.db,
           load: zLoad,
-          target: freq.map((_, k) => level + stepPart[k]!),
+          target: freq.map((_, k) => level + shapePart[k]!),
           band: [hp * 1.5, lp ? lp / 1.5 : 16000],
           rating: load,
         });
@@ -814,7 +841,7 @@ function system(input: SystemInput): SystemResult | undefined {
         ...(w.highPass && !dspHp ? { highPass: w.highPass } : {}),
         ...(w.lowPass ? { lowPass: w.lowPass } : {}),
         targetLevel: ref + (choice.gains?.[i] ?? 0),
-        targetShape: stepPart,
+        targetShape: shapePart,
         allowPad: i > 0,
         ...(zFloor ? { minImpedance: zFloor } : {}),
         core: choice.coil ?? 'air',
@@ -1024,6 +1051,21 @@ function system(input: SystemInput): SystemResult | undefined {
     }
   }
   const sum = sumWays(freq, signals(full), distance);
+  if (custom) {
+    // Continuous changes (box, positions, port) never rewrite the circuit; say
+    // when the sum has drifted from its target (section 8).
+    let off = 0;
+    sum.db.forEach((v, i) => {
+      if (freq[i]! >= 200 && freq[i]! <= 15000 && Number.isFinite(v)) {
+        off = Math.max(off, Math.abs(v - expected[i]!));
+      }
+    });
+    if (off > 2) {
+      say.warning(
+        `The custom crossover no longer matches the target: the sum is up to ${off.toFixed(1)} dB off between 200 Hz and 15 kHz. Optimise or recalculate it (Customise tab).`,
+      );
+    }
+  }
 
   // Passive: how loose may each part be? The loosest stock tolerance for
   // which neither extreme moves the sum by more than 0.5 dB (150 Hz – 15 kHz).
@@ -1114,7 +1156,7 @@ function system(input: SystemInput): SystemResult | undefined {
       return (
         ref +
         offset +
-        stepPart[freq.indexOf(f)]! +
+        shapePart[freq.indexOf(f)]! +
         20 * Math.log10(abs(t)) +
         (i === 0 ? lowEnd(f) : 0)
       );

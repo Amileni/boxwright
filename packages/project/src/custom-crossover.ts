@@ -1,5 +1,8 @@
 import {
   NODE_GND,
+  abs,
+  biquad,
+  biquadAt,
   NODE_IN,
   NODE_SPK_N,
   NODE_SPK_P,
@@ -15,12 +18,14 @@ import {
   type FilterFamily,
   type PartKind,
 } from '@boxwright/engine';
-import type { SystemResult } from './system.ts';
+import { orderedWays, type SystemResult } from './system.ts';
 import type {
   CircuitBlock,
   CircuitPart,
   CrossoverChoice,
   CustomCrossover,
+  Project,
+  TargetProfile,
   WayCircuit,
 } from './types.ts';
 
@@ -520,13 +525,90 @@ export function wayDriverRe(sys: SystemResult, way: number): { re?: number; le?:
  * flipped silently.
  */
 export function customise(
-  choice: CrossoverChoice,
+  project: Project,
   sys: SystemResult,
   start: CustomStart,
 ): CrossoverChoice {
-  return {
+  const choice = project.crossover ?? { mode: 'passive', points: [] };
+  const custom = startCustom(sys, start);
+  const next: CrossoverChoice = {
     ...choice,
-    custom: startCustom(sys, start),
+    custom,
     inverted: sys.ways.map((w, i) => choice.inverted?.[i] ?? w.inverted),
   };
+  custom.basis = customBasis({ ...project, crossover: next });
+  return next;
+}
+
+/**
+ * What a custom circuit was made for: the discrete choices upstream (drivers,
+ * ways, crossover points and slopes, load type, target profile). When it
+ * changes, the user is asked what to do with the circuit (section 8).
+ */
+export function customBasis(project: Project): string {
+  const name = (d: { brand: string; model: string } | undefined) =>
+    d ? `${d.brand} ${d.model}` : '';
+  const c = project.crossover;
+  return JSON.stringify({
+    drivers: [
+      name(project.driver),
+      ...orderedWays(project).map((w) => `${w.role}:${name(w.driver)}`),
+    ],
+    points: c?.points ?? [],
+    load: project.load?.kind ?? '',
+    target: c?.custom?.target ?? { kind: 'flat' },
+  });
+}
+
+/**
+ * The circuits fitted to the project's ways when one was added or removed:
+ * the woofer keeps its circuit, the tweeter keeps the last one, a new way gets
+ * the calculated one.
+ */
+export function adaptWays(ways: WayCircuit[], fresh: WayCircuit[]): WayCircuit[] {
+  if (ways.length === fresh.length) return ways;
+  if (fresh.length < ways.length) {
+    // 3 → 2: the midrange's circuit goes.
+    return [ways[0]!, ...(fresh.length > 1 ? [ways.at(-1)!] : [])];
+  }
+  // 2 → 3 (or 1 → more): keep woofer and tweeter, the new ways calculated.
+  return fresh.map((f, i) =>
+    i === 0 ? ways[0]! : i === fresh.length - 1 && ways.length > 1 ? ways.at(-1)! : f,
+  );
+}
+
+// ---- Target profiles (section 7) ------------------------------------------------
+
+export const PROFILE_DEFAULTS: {
+  [K in TargetProfile['kind']]: Extract<TargetProfile, { kind: K }>;
+} = {
+  flat: { kind: 'flat' },
+  tilt: { kind: 'tilt', slope: -0.5, pivot: 1000 },
+  'presence-dip': { kind: 'presence-dip', depth: -1.5 },
+  'soft-treble': { kind: 'soft-treble', corner: 8000, cut: -1.5 },
+};
+
+export const PROFILE_LABELS: Record<TargetProfile['kind'], string> = {
+  flat: 'Flat',
+  tilt: 'Gentle tilt',
+  'presence-dip': 'Presence dip (BBC style)',
+  'soft-treble': 'Softened treble',
+};
+
+/** The profile's curve relative to the level reference, dB, offset included. */
+export function targetProfileDb(p: TargetProfile, freq: number[]): number[] {
+  const offset = p.offset ?? 0;
+  if (p.kind === 'tilt') {
+    return freq.map((f) => offset + (f > p.pivot ? p.slope * Math.log2(f / p.pivot) : 0));
+  }
+  if (p.kind === 'presence-dip' || p.kind === 'soft-treble') {
+    const q = biquad(
+      p.kind === 'presence-dip'
+        ? { type: 'peak', freq: 3000, gain: p.depth, q: 1 }
+        : { type: 'highShelf', freq: p.corner, gain: p.cut, q: Math.SQRT1_2 },
+      192000,
+    );
+    return freq.map((f) => offset + 20 * Math.log10(abs(biquadAt(q, f, 192000))));
+  }
+  return freq.map(() => offset);
 }

@@ -328,6 +328,8 @@ export function CrossoverPanel({
         customisable &&
         (choice.custom ? (
           <CustomCrossoverEditor
+            project={project}
+            result={result}
             sys={sys}
             parts={parts}
             custom={choice.custom}
@@ -339,7 +341,7 @@ export function CrossoverPanel({
             sys={sys}
             onStart={(start) =>
               update((p) => {
-                p.crossover = customise(choice, sys, start);
+                p.crossover = customise(project, sys, start);
               })
             }
           />

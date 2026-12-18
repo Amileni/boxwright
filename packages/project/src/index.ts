@@ -19,3 +19,4 @@ export * from './kit-compare.ts';
 export * from './amplifier.ts';
 export * from './layouts.ts';
 export * from './custom-crossover.ts';
+export * from './custom-optimise.ts';

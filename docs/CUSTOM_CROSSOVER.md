@@ -178,6 +178,14 @@ The level stays automatic (the least sensitive driver, as today), with a manual 
 
   Instead, a yellow note in the Notes menu appears when the sum leaves the target by more than ±2 dB between 200 Hz and 15 kHz: "The custom crossover no longer matches the target". It opens the same three choices.
 
+As implemented (phase 4, `packages/project/src/custom-optimise.ts`):
+
+- **Profiles** (`targetProfileDb`): the tilt is `slope × log2(f / pivot)` above the pivot; the presence dip a peaking filter at 3 kHz, Q 1; the softened treble a second-order high shelf (Q 0.707). The curve and the offset are added to the expected sum and to each way's target, so the calculated network (Recalculate) is fitted to them too.
+- **Optimise** minimises the RMS deviation of the sum from its target between 200 Hz and 15 kHz, plus 0.3 × each way's deviation from its own slope in its passband (so the crossover points hold), plus a penalty when the speaker's impedance falls below 80 % of its rating. It runs on every other frequency of the grid with the way's DSP EQ (DSP + passive) held fixed: coordinate descent in log steps from ×1.3 down to ×1.01, each value kept within its type's stock range, then the nearest stock value, then up to three passes over the neighbouring stock values. Locked parts never move; a part it moves is no longer marked as edited. When nothing improves and every value was already in stock, the circuit stays. On the PC83-4 + DC28F-8 with every value pushed off by ±40–70 % and two parts locked: 1.55 → 0.50 dB RMS in about 0.2 s (0.8 s in the browser).
+- **Changes upstream**: the circuit remembers what it was made for (`basis`: the drivers of each way, the crossover points, the load type, the target profile). When that differs, the dialog of section 8 opens, from any step. "Keep my edits" first fits the circuits to a way added (the calculated one) or removed (the midrange's goes), then optimises with every edited part kept. Turning "Ask what to do…" back on in the editor starts from the project as it is.
+- **Drift**: the Notes warning when the sum is more than 2 dB off its target (largest deviation, 200 Hz – 15 kHz), and the same three choices on the editor.
+- **Recalculate** takes the automatic snapshot; with five snapshots of the user's own, it asks whether to go ahead without one (choosing which to delete comes with the snapshot list, phase 5).
+
 ## 9. Snapshots [Decision]
 
 - **📷 Snapshot** freezes the circuits of every way and the target profile under a name (timestamp by default). The project keeps **5** at most.

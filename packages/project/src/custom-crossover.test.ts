@@ -11,19 +11,30 @@ import {
   div,
   inv,
   mul,
+  isStock,
+  netPartType,
   netlistToLadder,
   type Complex,
 } from '@boxwright/engine';
 import {
+  adaptWays,
   addPart,
   blankCircuit,
   computeProject,
   crossoverParts,
+  customBasis,
+  customOutdated,
   customise,
   insertTemplate,
   newProject,
+  optimiseCustom,
+  recalculateCustom,
+  recalculatedWays,
   removeWire,
+  resolveChange,
+  targetProfileDb,
   updatePart,
+  withSnapshot,
   type Project,
   type SystemResult,
   type WayCircuit,
@@ -106,7 +117,7 @@ describe('custom crossover', () => {
   it('starts from the calculated network with the same response and polarities', () => {
     const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
     const before = computeProject(p).system!;
-    p.crossover = customise(p.crossover!, before, 'current');
+    p.crossover = customise(p, before, 'current');
     const after = computeProject(p).system!;
     expect(maxGap(after.sum.db, before.sum.db)).toBeLessThan(0.01);
     expect(after.ways.map((w) => w.inverted)).toEqual(before.ways.map((w) => w.inverted));
@@ -138,7 +149,7 @@ describe('custom crossover', () => {
     ways = updatePart(ways, 1, notch[0]!.id, { value: 1e-3, loss: 0 });
     ways = updatePart(ways, 1, notch[1]!.id, { value: 80e-6, loss: 0 });
     ways = updatePart(ways, 1, notch[2]!.id, { value: 4.7 });
-    p.crossover = { ...customise(p.crossover!, auto, 'blank'), inverted: [false, false] };
+    p.crossover = { ...customise(p, auto, 'blank'), inverted: [false, false] };
     p.crossover.custom!.ways = ways;
     const r = computeProject(p);
     const sys = r.system!;
@@ -188,7 +199,7 @@ describe('custom crossover', () => {
     ways = place(ways, 1, 'R', 4, [NODE_SPK_P, NODE_GND]);
     // Labels run across the speaker.
     expect(ways[1]!.parts.map((x) => x.label)).toEqual(['C3', 'L2', 'C4', 'L3', 'R2', 'R3']);
-    p.crossover = { ...customise(p.crossover!, auto, 'blank'), inverted: [false, true] };
+    p.crossover = { ...customise(p, auto, 'blank'), inverted: [false, true] };
     p.crossover.custom!.ways = ways;
     const r = computeProject(p);
     const sys = r.system!;
@@ -225,7 +236,7 @@ describe('custom crossover', () => {
   it('reports wiring problems instead of simulating them', () => {
     const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
     const auto = computeProject(p).system!;
-    p.crossover = customise(p.crossover!, auto, 'blank');
+    p.crossover = customise(p, auto, 'blank');
     // The tweeter's wire to the amplifier removed: it is not connected.
     p.crossover.custom!.ways[1] = { ...blankCircuit(), wires: [['spk-', 'gnd']] };
     const r = computeProject(p);
@@ -234,5 +245,118 @@ describe('custom crossover', () => {
         (n) => n.level === 'error' && /Tweeter.*cannot be simulated/.test(n.message),
       ),
     ).toBe(true);
+  });
+
+  describe('optimise, recalculate, changes upstream', () => {
+    const rms = (sys: SystemResult) => {
+      let e = 0;
+      let n = 0;
+      sys.sum.db.forEach((v, i) => {
+        const f = sys.sum.freq[i]!;
+        if (f < 200 || f > 15000) return;
+        e += (v - sys.target[i]!) ** 2;
+        n++;
+      });
+      return Math.sqrt(e / n);
+    };
+
+    it('improves a partly locked circuit and keeps every value in stock', () => {
+      const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
+      p.crossover = customise(p, computeProject(p).system!, 'current');
+      // Values pushed off by hand (special values), two of them locked.
+      const custom = p.crossover.custom!;
+      custom.ways = custom.ways.map((w) => ({
+        ...w,
+        parts: w.parts.map((x, i) => ({
+          ...x,
+          value: x.value * (i % 2 ? 1.7 : 0.6),
+          edited: true,
+          ...(i === 0 ? { locked: true } : {}),
+        })),
+      }));
+      const off = computeProject(p).system!;
+      const r = optimiseCustom(p, off, custom);
+      expect(r.after).toBeLessThan(r.before);
+      expect(r.moved).toBeGreaterThan(0);
+      r.ways.forEach((w, k) =>
+        w.parts.forEach((x, i) => {
+          const was = custom.ways[k]!.parts[i]!;
+          if (was.locked) expect(x.value).toBe(was.value);
+          else expect(isStock(netPartType(x), x.value)).toBe(true);
+          expect(x.nodes).toEqual(was.nodes);
+          expect(x.type).toBe(was.type);
+        }),
+      );
+      custom.ways = r.ways;
+      const fixed = computeProject(p).system!;
+      expect(rms(fixed)).toBeLessThan(rms(off));
+      // The impedance floor (80 % of the 4 Ω rating) holds.
+      expect(fixed.minImpedance!.value).toBeGreaterThan(0.8 * 4 - 0.15);
+    });
+
+    it('aims the sum at the target profile', () => {
+      const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
+      const flat = computeProject(p).system!;
+      p.crossover = customise(p, flat, 'current');
+      p.crossover.custom!.target = { kind: 'tilt', slope: -1, pivot: 1000, offset: -1 };
+      const tilted = computeProject(p).system!;
+      const i = tilted.sum.freq.findIndex((f) => f >= 8000);
+      // The target: 1 dB lower, then 3 dB per three octaves.
+      expect(tilted.target[i]! - flat.target[i]!).toBeCloseTo(
+        -1 - Math.log2(tilted.sum.freq[i]! / 1000),
+        1,
+      );
+      // Recalculated for it, the network follows.
+      p.crossover.custom!.ways = recalculatedWays(p, p.crossover.custom!);
+      const fitted = computeProject(p).system!;
+      expect(rms(fitted)).toBeLessThan(rms(tilted));
+      expect(rms(fitted)).toBeLessThan(1);
+      const dip = targetProfileDb({ kind: 'presence-dip', depth: -1.5 }, [3000, 300, 30000]);
+      expect(dip[0]).toBeCloseTo(-1.5, 1);
+      expect(Math.abs(dip[1]!)).toBeLessThan(0.2);
+    });
+
+    it('snapshots before recalculating, the oldest automatic one making room', () => {
+      const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
+      p.crossover = customise(p, computeProject(p).system!, 'blank');
+      let custom = p.crossover.custom!;
+      for (let k = 0; k < 7; k++) custom = recalculateCustom(p, custom)!;
+      expect(custom.snapshots).toHaveLength(5);
+      expect(custom.snapshots[0]!.ways[0]!.parts).toEqual(custom.ways[0]!.parts);
+      expect(custom.basedOn).toBe('calculated');
+      const mine = {
+        ...custom,
+        snapshots: custom.snapshots.map((s) => ({ ...s, automatic: false })),
+      };
+      expect(withSnapshot(mine, 'x', true)).toBeUndefined();
+    });
+
+    it('knows when the circuit was made for other drivers or points', () => {
+      const p = twoWay('dayton-audio/pc83-4.json', 'dayton-audio/dc28f-8.json');
+      p.crossover = customise(p, computeProject(p).system!, 'current');
+      expect(customOutdated(p)).toBe(false);
+      // A continuous change: not asked.
+      p.enclosure = { ...p.enclosure, thickness: 0.022 };
+      expect(customOutdated(p)).toBe(false);
+      p.crossover.points = [{ freq: 2500, family: 'LR', order: 2 }];
+      expect(customOutdated(p)).toBe(true);
+      const sys = computeProject(p).system!;
+      const kept = resolveChange(p, sys, 'nothing')!;
+      expect(kept.ways).toEqual(p.crossover.custom!.ways);
+      p.crossover.custom = kept;
+      expect(customOutdated(p)).toBe(false);
+      // Keep the edits: the hand-changed part stays, the rest follows 2.5 kHz.
+      p.crossover.points = [{ freq: 2000, family: 'LR', order: 2 }];
+      const c1 = p.crossover.custom!.ways[0]!.parts[0]!;
+      p.crossover.custom!.ways[0]!.parts[0] = { ...c1, value: c1.value * 1.3, edited: true };
+      const next = resolveChange(p, computeProject(p).system!, 'keep-edits')!;
+      expect(next.ways[0]!.parts[0]!.value).toBe(c1.value * 1.3);
+      expect(next.basis).toBe(customBasis(p));
+      // A way added: the woofer and tweeter keep their circuits.
+      const a: WayCircuit[] = [blankCircuit(), { ...blankCircuit(), nodeNames: { n9: 'tw' } }];
+      const fresh = [blankCircuit(), blankCircuit(), blankCircuit()];
+      expect(adaptWays(a, fresh)[2]).toBe(a[1]);
+      expect(adaptWays([...fresh], [blankCircuit(), a[1]!])[1]).toBe(fresh[2]);
+    });
   });
 });

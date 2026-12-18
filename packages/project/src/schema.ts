@@ -85,6 +85,7 @@ const customCrossover = z.object({
   ways: z.array(wayCircuit).min(1).max(3),
   target: targetProfile,
   askOnChange: z.boolean().optional(),
+  basis: z.string().optional(),
   snapshots: z
     .array(
       z.object({

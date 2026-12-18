@@ -216,6 +216,8 @@ export interface CustomCrossover {
   target: TargetProfile;
   /** False after "Don't ask again for this project". */
   askOnChange?: boolean;
+  /** The upstream choices the circuit was made for (`customBasis`). */
+  basis?: string;
   snapshots: CrossoverSnapshot[];
 }
 

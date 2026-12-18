@@ -1605,3 +1605,44 @@ details .params {
   display: grid;
   gap: 4px;
 }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 45%);
+}
+
+.modal {
+  max-width: 640px;
+  width: 100%;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
+}
+
+.change-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.custom-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.custom-target label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.custom-drift {
+  border-left: 3px solid var(--warning);
+  padding-left: 10px;
+}
